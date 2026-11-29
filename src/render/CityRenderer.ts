@@ -74,8 +74,9 @@ export class CityRenderer {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
+    const isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -103,7 +104,7 @@ export class CityRenderer {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    this.setupLights();
+    this.setupLights(isTouchDevice ? 1024 : 2048);
     this.setupDioramaBase();
 
     this.scene.add(this.env.group);
@@ -142,14 +143,14 @@ export class CityRenderer {
     this.syncGrid();
   }
 
-  private setupLights(): void {
+  private setupLights(shadowSize: number): void {
     this.hemiLight = new THREE.HemisphereLight(0xfffbeb, 0x86efac, 0.9);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfff7ed, 1.65);
     this.sunLight.position.set(28, 42, 22);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 115;
     const d = 32;
@@ -361,25 +362,50 @@ export class CityRenderer {
 
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    let downPos = { x: 0, y: 0 };
+    let movedDistance = 0;
+    let multiTouchActive = false;
+    let pendingTouchPaintTimer: number | undefined;
+
+    const clearPendingTouch = () => {
+      if (pendingTouchPaintTimer !== undefined) {
+        window.clearTimeout(pendingTouchPaintTimer);
+        pendingTouchPaintTimer = undefined;
+      }
+    };
+
     dom.addEventListener('pointerdown', (e) => {
       this.lastPointer = { x: e.clientX, y: e.clientY };
+      downPos = { x: e.clientX, y: e.clientY };
+      movedDistance = 0;
+
       if (e.button === 2) {
         this.isOrbiting = true;
         return;
       }
       if (e.button === 1 || (e.button === 0 && this.activeTool === 'inspect')) {
         this.isPanning = true;
-        if (this.activeTool === 'inspect') {
-          const hit = this.pickGridTile(e.clientX, e.clientY);
-          if (hit) this.bounceTile(hit.x, hit.z);
-          this.onInspectTile?.(hit ? this.sim.grid.getTile(hit.x, hit.z) : null);
-        }
         return;
       }
       if (e.button === 0) {
-        this.isPainting = true;
+        if (multiTouchActive) return;
         this.lastPaintedKey = '';
-        this.tryPaintAt(e.clientX, e.clientY);
+        if (e.pointerType === 'touch') {
+          // Slight grace period so two-finger gestures never accidentally place a building
+          const cx = e.clientX;
+          const cy = e.clientY;
+          clearPendingTouch();
+          pendingTouchPaintTimer = window.setTimeout(() => {
+            pendingTouchPaintTimer = undefined;
+            if (!multiTouchActive) {
+              this.isPainting = true;
+              this.tryPaintAt(cx, cy);
+            }
+          }, 60);
+        } else {
+          this.isPainting = true;
+          this.tryPaintAt(e.clientX, e.clientY);
+        }
       }
     });
 
@@ -387,6 +413,9 @@ export class CityRenderer {
       const dx = e.clientX - this.lastPointer.x;
       const dy = e.clientY - this.lastPointer.y;
       this.lastPointer = { x: e.clientX, y: e.clientY };
+      movedDistance += Math.hypot(dx, dy);
+
+      if (multiTouchActive) return;
 
       if (this.isOrbiting) {
         this.cameraRig.orbitByDelta(dx);
@@ -406,7 +435,22 @@ export class CityRenderer {
       }
     });
 
-    window.addEventListener('pointerup', () => {
+    window.addEventListener('pointerup', (e) => {
+      // If user tapped quickly on touch before 60ms timer fired, place once!
+      if (pendingTouchPaintTimer !== undefined && !multiTouchActive && movedDistance < 14) {
+        clearPendingTouch();
+        this.tryPaintAt(downPos.x, downPos.y);
+      } else {
+        clearPendingTouch();
+      }
+
+      // Clean tap in inspect mode opens inspector & bounces building
+      if (this.isPanning && this.activeTool === 'inspect' && movedDistance < 12 && e.target === dom) {
+        const hit = this.pickGridTile(e.clientX, e.clientY);
+        if (hit) this.bounceTile(hit.x, hit.z);
+        this.onInspectTile?.(hit ? this.sim.grid.getTile(hit.x, hit.z) : null);
+      }
+
       this.isPainting = false;
       this.isPanning = false;
       this.isOrbiting = false;
@@ -423,16 +467,21 @@ export class CityRenderer {
     );
 
     let lastPinchDist = 0;
+    let lastPinchAngle = 0;
     let lastTouchCenter: { x: number; y: number } | null = null;
 
     dom.addEventListener(
       'touchstart',
       (e) => {
-        if (e.touches.length === 2) {
+        if (e.touches.length >= 2) {
+          multiTouchActive = true;
           this.isPainting = false;
+          this.isPanning = false;
+          clearPendingTouch();
           const dx = e.touches[0].clientX - e.touches[1].clientX;
           const dy = e.touches[0].clientY - e.touches[1].clientY;
           lastPinchDist = Math.hypot(dx, dy);
+          lastPinchAngle = Math.atan2(dy, dx);
           lastTouchCenter = {
             x: (e.touches[0].clientX + e.touches[1].clientX) / 2,
             y: (e.touches[0].clientY + e.touches[1].clientY) / 2,
@@ -445,27 +494,45 @@ export class CityRenderer {
     dom.addEventListener(
       'touchmove',
       (e) => {
-        if (e.touches.length === 2 && lastTouchCenter) {
+        if (e.touches.length >= 2 && lastTouchCenter) {
           e.preventDefault();
           const dx = e.touches[0].clientX - e.touches[1].clientX;
           const dy = e.touches[0].clientY - e.touches[1].clientY;
           const dist = Math.hypot(dx, dy);
+          const angle = Math.atan2(dy, dx);
           const center = {
             x: (e.touches[0].clientX + e.touches[1].clientX) / 2,
             y: (e.touches[0].clientY + e.touches[1].clientY) / 2,
           };
-          this.cameraRig.zoomByDelta((lastPinchDist - dist) * 2.5);
+
+          // Pinch zoom
+          this.cameraRig.zoomByDelta((lastPinchDist - dist) * 2.4);
+          // Two-finger pan
           this.cameraRig.panByScreenDelta(center.x - lastTouchCenter.x, center.y - lastTouchCenter.y);
+          // Two-finger twist rotate (normalize wrap-around at +/- PI)
+          let dAngle = angle - lastPinchAngle;
+          if (dAngle > Math.PI) dAngle -= Math.PI * 2;
+          if (dAngle < -Math.PI) dAngle += Math.PI * 2;
+          if (Math.abs(dAngle) > 0.005) {
+            this.cameraRig.orbitByDelta(-dAngle * 140);
+          }
+
           lastPinchDist = dist;
+          lastPinchAngle = angle;
           lastTouchCenter = center;
         }
       },
       { passive: false },
     );
 
-    dom.addEventListener('touchend', () => {
-      lastPinchDist = 0;
-      lastTouchCenter = null;
+    dom.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) {
+        lastPinchDist = 0;
+        lastTouchCenter = null;
+        if (e.touches.length === 0) {
+          multiTouchActive = false;
+        }
+      }
     });
 
     window.addEventListener('resize', this.handleResize);

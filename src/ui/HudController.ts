@@ -95,6 +95,10 @@ export class HudController {
     onResolveEvent: (choiceIndex: 0 | 1) => void;
     onToggleMute: () => boolean;
     onResetCamera: () => void;
+    onRotateLeft: () => void;
+    onRotateRight: () => void;
+    onZoomIn: () => void;
+    onZoomOut: () => void;
     onExport: () => void;
     onImport: (file: File) => void;
     onNewCity: () => void;
@@ -163,6 +167,10 @@ export class HudController {
     });
 
     document.getElementById('btn-reset-cam')!.addEventListener('click', callbacks.onResetCamera);
+    document.getElementById('btn-cam-rot-l')!.addEventListener('click', callbacks.onRotateLeft);
+    document.getElementById('btn-cam-rot-r')!.addEventListener('click', callbacks.onRotateRight);
+    document.getElementById('btn-cam-zoom-in')!.addEventListener('click', callbacks.onZoomIn);
+    document.getElementById('btn-cam-zoom-out')!.addEventListener('click', callbacks.onZoomOut);
     document.getElementById('btn-export')!.addEventListener('click', callbacks.onExport);
     document.getElementById('btn-new-city')!.addEventListener('click', callbacks.onNewCity);
     document.getElementById('inspector-close')!.addEventListener('click', () => {

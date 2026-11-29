@@ -81,6 +81,18 @@ function bootstrap(): void {
     onResetCamera: () => {
       renderer.cameraRig.reset();
     },
+    onRotateLeft: () => {
+      renderer.cameraRig.orbitByDelta(-75);
+    },
+    onRotateRight: () => {
+      renderer.cameraRig.orbitByDelta(75);
+    },
+    onZoomIn: () => {
+      renderer.cameraRig.zoomByDelta(-220);
+    },
+    onZoomOut: () => {
+      renderer.cameraRig.zoomByDelta(220);
+    },
     onExport: () => {
       const payload = JSON.stringify(serializeSimulation(sim), null, 2);
       const blob = new Blob([payload], { type: 'application/json' });
