@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CityGrid } from '../sim/CityGrid';
 
 interface CarAgent {
@@ -8,7 +9,7 @@ interface CarAgent {
   nextGz: number;
   progress: number;
   speed: number;
-  dirIndex: number; // 0=N,1=E,2=S,3=W
+  dirIndex: number;
 }
 
 const MAX_CARS = 48;
@@ -20,12 +21,12 @@ const DIRS = [
 ];
 
 const CAR_PALETTE = [
-  new THREE.Color(0xef4444),
-  new THREE.Color(0x3b82f6),
-  new THREE.Color(0xfacc15),
-  new THREE.Color(0xf8fafc),
-  new THREE.Color(0x10b981),
-  new THREE.Color(0xf97316),
+  new THREE.Color(0xfb7185),
+  new THREE.Color(0x38bdf8),
+  new THREE.Color(0xfde047),
+  new THREE.Color(0xfffbeb),
+  new THREE.Color(0x34d399),
+  new THREE.Color(0xfb923c),
 ];
 
 export class VehicleRenderer {
@@ -35,8 +36,8 @@ export class VehicleRenderer {
   private roadCoords: Array<{ x: number; z: number }> = [];
 
   constructor() {
-    const geom = new THREE.BoxGeometry(0.28, 0.16, 0.44);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.2 });
+    const geom = new RoundedBoxGeometry(0.32, 0.22, 0.48, 3, 0.08);
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0.0 });
     this.mesh = new THREE.InstancedMesh(geom, mat, MAX_CARS);
     this.mesh.castShadow = true;
     this.mesh.count = 0;
@@ -64,7 +65,7 @@ export class VehicleRenderer {
         nextGx: start.x,
         nextGz: start.z,
         progress: 1,
-        speed: 1.6 + Math.random() * 1.1,
+        speed: 1.5 + Math.random() * 1.0,
         dirIndex: Math.floor(Math.random() * 4),
       });
     }
@@ -119,14 +120,14 @@ export class VehicleRenderer {
       const wx = from.wx + (to.wx - from.wx) * car.progress;
       const wz = from.wz + (to.wz - from.wz) * car.progress;
 
-      // Right-hand lane offset
       const laneOffset = 0.22;
       const dx = DIRS[car.dirIndex][0];
       const dz = DIRS[car.dirIndex][1];
       const ox = -dz * laneOffset;
       const oz = dx * laneOffset;
 
-      this.dummy.position.set(wx + ox, 0.16, wz + oz);
+      const isBridge = grid.getTile(car.gx, car.gz)?.terrain === 'water';
+      this.dummy.position.set(wx + ox, isBridge ? 0.34 : 0.21, wz + oz);
       this.dummy.rotation.set(0, Math.atan2(dx, dz), 0);
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);

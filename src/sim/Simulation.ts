@@ -1,10 +1,21 @@
 import { CityGrid } from './CityGrid';
 import { recomputeNetworks } from './PowerWaterGraph';
 import {
+  FUN_EVENTS,
+  QUEST_DEFINITIONS,
+  STICKER_LIST,
+  evaluateQuests,
+  evaluateStickers,
+} from './QuestAndEvents';
+import {
   type AdvisorTip,
+  type CityEvent,
   type CityStats,
   GRID_SIZE,
+  type QuestProgress,
   type SimSpeed,
+  type StickerId,
+  type StickerMeta,
   TOOL_MAP,
   type TileData,
   type ToolType,
@@ -18,9 +29,9 @@ export interface PlaceResult {
 }
 
 const MILESTONES = [
-  { pop: 60, tier: '繁榮小鎮', bonus: 400 },
-  { pop: 200, tier: '區域都市', bonus: 800 },
-  { pop: 500, tier: '現代都會', bonus: 1500 },
+  { pop: 60, tier: '熱鬧小村', bonus: 350 },
+  { pop: 180, tier: '陽光小鎮', bonus: 700 },
+  { pop: 400, tier: '夢想大都會', bonus: 1200 },
 ];
 
 export class Simulation {
@@ -29,12 +40,20 @@ export class Simulation {
   speed: SimSpeed = 1;
   private rngState: number;
   private dayAccumulator = 0;
+  private eventCooldownDays = 22;
+  private eventCounter = 0;
+
   private unlockedMilestones = new Set<number>();
+  readonly completedQuests = new Set<string>();
+  readonly unlockedStickers = new Set<StickerId>();
+  activeEvent: CityEvent | null = null;
 
   onChange?: () => void;
   onLevelUp?: (tile: TileData) => void;
   onMilestone?: (tier: string, bonus: number) => void;
-  onCrisis?: () => void;
+  onQuestComplete?: (quest: QuestProgress) => void;
+  onStickerUnlock?: (sticker: StickerMeta) => void;
+  onEventTrigger?: (event: CityEvent) => void;
 
   constructor(seed = 42, size = GRID_SIZE) {
     this.grid = new CityGrid(size, seed);
@@ -45,11 +64,11 @@ export class Simulation {
 
   static createInitialStats(): CityStats {
     return {
-      funds: 2500,
-      debt: 0,
+      funds: 2600,
       taxRate: 9,
-      approval: 75,
-      cityTier: '新興村落',
+      approval: 80,
+      eventApprovalBoost: 0,
+      cityTier: '黏土新村',
       nextMilestonePop: 60,
       population: 0,
       jobs: 0,
@@ -61,12 +80,11 @@ export class Simulation {
       demandI: 45,
       incomePerMonth: 0,
       upkeepPerMonth: 0,
-      loanInterestPerMonth: 0,
       powerSupply: 0,
       powerDemand: 0,
       waterSupply: 0,
       waterDemand: 0,
-      crisisMonths: 0,
+      piggyBankCooldown: 0,
     };
   }
 
@@ -108,9 +126,9 @@ export class Simulation {
 
     let cost = meta.cost;
     if (tool === 'road' && tile.terrain === 'water') {
-      cost = 45; // Bridge cost
+      cost = 45;
     } else if (tile.terrain === 'forest') {
-      cost += 5; // Forest clearing fee
+      cost += 5;
     }
 
     if (this.stats.funds < cost) {
@@ -136,39 +154,58 @@ export class Simulation {
 
     this.stats.funds -= check.cost;
     this.recalculate();
+    this.checkProgressRewards();
     this.onChange?.();
     return check;
   }
 
   setTaxRate(rate: number): void {
-    this.stats.taxRate = clamp(Math.round(rate), 5, 15);
+    this.stats.taxRate = clamp(Math.round(rate), 6, 12);
     this.recalculate();
     this.onChange?.();
   }
 
-  takeLoan(): boolean {
-    if (this.stats.debt >= 3300) return false;
-    this.stats.funds += 1000;
-    this.stats.debt += 1100;
-    this.recalculate();
+  claimPiggyBankAid(): boolean {
+    if (this.stats.piggyBankCooldown > 0 || this.stats.funds >= 250) {
+      return false;
+    }
+    this.stats.funds += 250;
+    this.stats.piggyBankCooldown = 3; // 3 months cooldown
     this.onChange?.();
     return true;
   }
 
-  repayLoan(): boolean {
-    if (this.stats.debt <= 0) return false;
-    const pay = Math.min(500, this.stats.debt);
-    if (this.stats.funds < pay) return false;
-    this.stats.funds -= pay;
-    this.stats.debt -= pay;
+  resolveActiveEvent(choiceIndex: 0 | 1): string | null {
+    if (!this.activeEvent) return null;
+    const choice = this.activeEvent.choices[choiceIndex];
+    if (choice.cost > 0 && this.stats.funds < choice.cost) {
+      return null;
+    }
+    this.stats.funds += choice.fundsDelta;
+    this.stats.eventApprovalBoost = clamp(
+      this.stats.eventApprovalBoost + choice.approvalBonus,
+      -15,
+      25,
+    );
+    const toast = choice.resultToast;
+    this.activeEvent = null;
     this.recalculate();
+    this.checkProgressRewards();
     this.onChange?.();
-    return true;
+    return toast;
+  }
+
+  getQuests(): QuestProgress[] {
+    return evaluateQuests(this.grid, this.stats, this.completedQuests);
+  }
+
+  getActiveQuest(): QuestProgress | null {
+    return this.getQuests().find((q) => !q.completed) ?? null;
   }
 
   update(dtSeconds: number): void {
-    if (this.speed === 0) return;
-    const secondsPerDay = this.speed === 1 ? 1.2 : this.speed === 2 ? 0.5 : 0.2;
+    if (this.speed === 0 || this.activeEvent) return;
+    const secondsPerDay = this.speed === 1 ? 1.15 : this.speed === 2 ? 0.5 : 0.2;
     this.dayAccumulator += dtSeconds;
 
     let stepped = false;
@@ -176,6 +213,7 @@ export class Simulation {
       this.dayAccumulator -= secondsPerDay;
       this.stepDay();
       stepped = true;
+      if (this.activeEvent) break;
     }
 
     if (stepped) {
@@ -194,33 +232,39 @@ export class Simulation {
       }
 
       this.recalculate();
-      const net =
-        this.stats.incomePerMonth - this.stats.upkeepPerMonth - this.stats.loanInterestPerMonth;
-      this.stats.funds += net;
+      const net = this.stats.incomePerMonth - this.stats.upkeepPerMonth;
+      this.stats.funds = Math.max(0, this.stats.funds + net);
 
-      if (this.stats.debt > 0) {
-        this.stats.debt = Math.max(0, this.stats.debt - 50);
+      if (this.stats.piggyBankCooldown > 0) {
+        this.stats.piggyBankCooldown -= 1;
       }
-
-      if (this.stats.approval < 20 && this.stats.funds < -500) {
-        this.stats.crisisMonths += 1;
-        if (this.stats.crisisMonths >= 3) {
-          this.speed = 0;
-          this.onCrisis?.();
-        }
-      } else {
-        this.stats.crisisMonths = 0;
+      // Gently decay temporary event approval boost back toward 0
+      if (this.stats.eventApprovalBoost > 0) {
+        this.stats.eventApprovalBoost = Math.max(0, this.stats.eventApprovalBoost - 2);
+      } else if (this.stats.eventApprovalBoost < 0) {
+        this.stats.eventApprovalBoost = Math.min(0, this.stats.eventApprovalBoost + 2);
       }
     }
 
     if (this.stats.day % 2 === 0) {
       this.evaluateGrowth();
       this.recalculate();
-      this.checkMilestones();
+      this.checkProgressRewards();
+    }
+
+    // Trigger fun kid-friendly decision event periodically
+    this.eventCooldownDays -= 1;
+    if (this.eventCooldownDays <= 0 && !this.activeEvent && this.stats.population >= 20) {
+      this.eventCooldownDays = 26;
+      const evt = FUN_EVENTS[this.eventCounter % FUN_EVENTS.length];
+      this.eventCounter += 1;
+      this.activeEvent = evt;
+      this.onEventTrigger?.(evt);
     }
   }
 
-  private checkMilestones(): void {
+  private checkProgressRewards(): void {
+    // 1. Milestones
     for (const m of MILESTONES) {
       if (this.stats.population >= m.pop && !this.unlockedMilestones.has(m.pop)) {
         this.unlockedMilestones.add(m.pop);
@@ -230,12 +274,42 @@ export class Simulation {
       }
     }
     const next = MILESTONES.find((m) => m.pop > this.stats.population);
-    this.stats.nextMilestonePop = next ? next.pop : 1000;
+    this.stats.nextMilestonePop = next ? next.pop : 600;
+
+    // 2. Quests
+    for (const qDef of QUEST_DEFINITIONS) {
+      if (this.completedQuests.has(qDef.id)) continue;
+      const current = qDef.measure(this.grid, this.stats);
+      if (current >= qDef.target) {
+        this.completedQuests.add(qDef.id);
+        this.stats.funds += qDef.reward;
+        this.onQuestComplete?.({
+          id: qDef.id,
+          emoji: qDef.emoji,
+          title: qDef.title,
+          description: qDef.description,
+          reward: qDef.reward,
+          current: qDef.target,
+          target: qDef.target,
+          completed: true,
+        });
+      }
+    }
+
+    // 3. Stickers
+    const earned = evaluateStickers(this.grid, this.stats);
+    for (const id of earned) {
+      if (!this.unlockedStickers.has(id)) {
+        this.unlockedStickers.add(id);
+        const meta = STICKER_LIST.find((s) => s.id === id);
+        if (meta) this.onStickerUnlock?.(meta);
+      }
+    }
   }
 
   syncMilestonesFromPopulation(): void {
     this.unlockedMilestones.clear();
-    let tier = '新興村落';
+    let tier = '黏土新村';
     for (const m of MILESTONES) {
       if (this.stats.population >= m.pop) {
         this.unlockedMilestones.add(m.pop);
@@ -244,7 +318,7 @@ export class Simulation {
     }
     this.stats.cityTier = tier;
     const next = MILESTONES.find((m) => m.pop > this.stats.population);
-    this.stats.nextMilestonePop = next ? next.pop : 1000;
+    this.stats.nextMilestonePop = next ? next.pop : 600;
   }
 
   seedStarterTown(): void {
@@ -273,6 +347,9 @@ export class Simulation {
     this.grid.getTile(cx + 1, cz + 1)!.level = 1;
     this.recalculate();
     this.syncMilestonesFromPopulation();
+    // Pre-mark green_hero only when user builds their own or keep initial unlocked cleanly
+    const initialStickers = evaluateStickers(this.grid, this.stats);
+    for (const s of initialStickers) this.unlockedStickers.add(s);
   }
 
   private evaluateGrowth(): void {
@@ -294,25 +371,24 @@ export class Simulation {
             : this.stats.demandI;
 
       if (!canOperate) {
-        if (tile.level > 1 && this.nextRandom() < 0.15) {
+        if (tile.level > 1 && this.nextRandom() < 0.12) {
           tile.level -= 1;
         }
         continue;
       }
 
       if (tile.level === 0) {
-        const chance = demand > 0 ? 0.26 + demand / 300 : 0.05;
+        const chance = demand > 0 ? 0.28 + demand / 280 : 0.06;
         if (demand > -15 && this.nextRandom() < chance) {
           tile.level = 1;
           this.onLevelUp?.(tile);
         }
       } else if (tile.level < 3) {
-        // Level 3 residential/commercial requires some city service coverage
         const needsService = tile.level === 2 && tile.zone !== 'industrial' && tile.serviceScore < 33;
         if (needsService) continue;
 
-        const minDesirability = tile.zone === 'industrial' ? 20 : 42 + tile.level * 12;
-        if (demand > 10 && tile.desirability >= minDesirability && this.nextRandom() < 0.13) {
+        const minDesirability = tile.zone === 'industrial' ? 20 : 40 + tile.level * 12;
+        if (demand > 8 && tile.desirability >= minDesirability && this.nextRandom() < 0.14) {
           tile.level += 1;
           this.onLevelUp?.(tile);
         }
@@ -345,10 +421,11 @@ export class Simulation {
           population += tile.population;
           if (tile.level > 0) {
             builtRes++;
-            let tileHappy = 60 + (tile.desirability - 50) * 0.5;
+            let tileHappy = 68 + (tile.desirability - 50) * 0.45;
+            if (tile.hasFerris) tileHappy += 12;
             if (!tile.powered) tileHappy -= 22;
             if (!tile.watered) tileHappy -= 22;
-            happySum += clamp(tileHappy, 5, 100);
+            happySum += clamp(tileHappy, 10, 100);
           }
           break;
         case 'commercial':
@@ -369,6 +446,7 @@ export class Simulation {
         case 'clinic':
         case 'school':
         case 'safety_station':
+        case 'ferris_wheel':
           upkeep += TOOL_MAP[tile.zone].upkeep;
           break;
       }
@@ -378,24 +456,25 @@ export class Simulation {
     this.stats.population = population;
     this.stats.jobs = totalJobs;
     this.stats.upkeepPerMonth = upkeep;
-    this.stats.loanInterestPerMonth = this.stats.debt > 0 ? Math.ceil(this.stats.debt * 0.035) : 0;
 
     const taxMultiplier = this.stats.taxRate / 9;
     this.stats.incomePerMonth = Math.round(
-      (population * 0.65 + commercialJobs * 0.85 + industrialJobs * 0.55) * taxMultiplier,
+      (population * 0.72 + commercialJobs * 0.9 + industrialJobs * 0.6) * taxMultiplier,
     );
 
-    // Approval rating affected by average resident happiness and tax rate
-    const baseApproval = builtRes > 0 ? happySum / builtRes : 75;
-    const taxPenalty = (this.stats.taxRate - 9) * 3.5;
-    this.stats.approval = clamp(Math.round(baseApproval - taxPenalty), 0, 100);
+    const baseApproval = builtRes > 0 ? happySum / builtRes : 80;
+    const taxPenalty = (this.stats.taxRate - 9) * 3.2;
+    this.stats.approval = clamp(
+      Math.round(baseApproval - taxPenalty + this.stats.eventApprovalBoost),
+      0,
+      100,
+    );
 
-    // RCI Demand balance (-100 to 100)
     const laborRatio = totalJobs - population * 0.85;
     const taxDemandMod = (9 - this.stats.taxRate) * 4;
     this.stats.demandR = clamp(Math.round(55 + laborRatio * 0.8 - rTiles * 0.5 + taxDemandMod), -100, 100);
     this.stats.demandC = clamp(
-      Math.round(30 + (population * 0.45 - commercialJobs) * 1.1 - cTiles * 0.4 + taxDemandMod * 0.8),
+      Math.round(32 + (population * 0.45 - commercialJobs) * 1.1 - cTiles * 0.4 + taxDemandMod * 0.8),
       -100,
       100,
     );
@@ -408,43 +487,43 @@ export class Simulation {
 
   getAdvisorTip(): AdvisorTip {
     if (this.stats.powerDemand > this.stats.powerSupply) {
-      return { level: 'danger', message: '電力供應不足！請增建燃煤電廠或太陽能廠。' };
+      return { level: 'danger', message: '⚡ 電力不夠囉！蓋一座太陽能或發電廠幫大家亮燈吧。' };
     }
     if (this.stats.waterDemand > this.stats.waterSupply) {
-      return { level: 'danger', message: '水源供應吃緊！河岸旁建造水塔可獲得更高產量。' };
+      return { level: 'danger', message: '💧 自來水不夠啦！在河邊蓋水塔水量會變更大喔！' };
     }
-    const net =
-      this.stats.incomePerMonth - this.stats.upkeepPerMonth - this.stats.loanInterestPerMonth;
-    if (this.stats.funds < 150 && net < 0) {
-      return { level: 'danger', message: '財政持續赤字且資金見底，可開啟「預算」調整稅率或申請貸款。' };
-    }
-    if (this.stats.taxRate >= 12) {
-      return { level: 'warn', message: '目前稅率偏高，正在壓抑市民滿意度與城市成長。' };
+    if (this.stats.funds < 100 && this.stats.piggyBankCooldown === 0) {
+      return { level: 'warn', message: '🐷 零用錢快花光了！點上方「小豬撲滿」領取補助金吧！' };
     }
 
     const pollutedHomes = this.grid.tiles.filter(
       (t) => t.zone === 'residential' && t.level > 0 && t.pollution >= 25,
     ).length;
     if (pollutedHomes > 0) {
-      return { level: 'warn', message: `有 ${pollutedHomes} 處住宅受工業污染影響，建議種植公園或遠離工業區。` };
+      return { level: 'warn', message: `🌳 有 ${pollutedHomes} 間小房子附近煙霧太多，種座小公園趕走灰塵吧！` };
     }
 
     const unservedLv2 = this.grid.tiles.filter(
       (t) => (t.zone === 'residential' || t.zone === 'commercial') && t.level === 2 && t.serviceScore < 33,
     ).length;
     if (unservedLv2 > 0) {
-      return { level: 'info', message: '部分 Lv.2 建築缺乏診所／學校／警消覆蓋，無法升級至 Lv.3 大樓！' };
+      return { level: 'info', message: '🏫 蓋一間小診所、學校或消防警局，Lv.2 房子就能升級成大高樓囉！' };
     }
 
-    if (this.stats.population === 0) {
-      return { level: 'info', message: '歡迎就任市長！先鋪設道路連接電廠、水塔與住宅區吧。' };
+    const activeQuest = this.getActiveQuest();
+    if (activeQuest) {
+      return { level: 'info', message: `${activeQuest.emoji} 任務提示：${activeQuest.description}` };
     }
-    return { level: 'info', message: `城市運作良好！距離下個里程碑還差 ${Math.max(0, this.stats.nextMilestonePop - this.stats.population)} 位市民。` };
+    return { level: 'info', message: '🎉 你把這座黏土小鎮經營得超棒！繼續自由裝飾你的夢想城市吧！' };
   }
 
   reset(seed = 42): void {
     this.rngState = seed >>> 0 || 1;
     this.unlockedMilestones.clear();
+    this.completedQuests.clear();
+    this.unlockedStickers.clear();
+    this.activeEvent = null;
+    this.eventCooldownDays = 22;
     this.grid.regenerateTerrain(seed);
     this.stats = Simulation.createInitialStats();
     this.recalculate();

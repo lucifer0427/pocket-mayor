@@ -3,151 +3,175 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230284c7'/%3E%3Cpath d='M16 48V24l10-6v30H16zm14 0V14l10 6v28H30zm14 0V28l6-4v24h-6z' fill='%23f8fafc'/%3E%3C/svg%3E" />
-    <title>Pocket Mayor — 3D 模擬市長</title>
-    <meta name="description" content="使用 Three.js 打造的瀏覽器 3D 模擬市長城市建設遊戲，支援自然地形、日夜光影、公共服務覆蓋、稅率預算與本地存檔。" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23fb7185'/%3E%3Crect x='14' y='28' width='14' height='22' rx='4' fill='%23fffbeb'/%3E%3Crect x='34' y='18' width='16' height='32' rx='5' fill='%23fef08a'/%3E%3C/svg%3E" />
+    <title>Pocket Mayor — 3D 黏土小市長</title>
+    <meta name="description" content="專為國小學童設計的 3D 黏土風模擬市長遊戲！蓋房子、架橋樑、收集榮譽貼紙、打造夢幻摩天輪小鎮。" />
   </head>
   <body>
     <div id="app">
-      <div id="viewport" aria-label="3D 城市畫布"></div>
+      <div id="viewport" aria-label="3D 黏土城市畫布"></div>
 
-      <header class="hud-top" aria-label="城市狀態列">
+      <header class="hud-top clay-card" aria-label="小鎮狀態列">
         <div class="brand-block">
-          <h1 class="brand-title">Pocket Mayor</h1>
-          <span id="hud-tier" class="tier-chip">新興村落</span>
+          <h1 class="brand-title">🧱 黏土小市長</h1>
+          <span id="hud-tier" class="tier-chip">黏土新村</span>
           <span id="hud-date" class="date-chip">2026 年 1 月 1 日</span>
         </div>
 
         <div class="metrics-strip">
           <div class="metric-item">
-            <span class="metric-label">城市資金</span>
-            <strong id="hud-funds" class="metric-value">$2,500</strong>
+            <span class="metric-label">🪙 金幣</span>
+            <strong id="hud-funds" class="metric-value">$2,600</strong>
             <span id="hud-net" class="metric-sub">+$0/月</span>
           </div>
           <div class="metric-item">
-            <span class="metric-label">人口 / 就業</span>
+            <span class="metric-label">👨‍👩‍👧 市民 / 工作</span>
             <strong id="hud-pop" class="metric-value">0</strong>
             <span id="hud-jobs" class="metric-sub">0 工作</span>
           </div>
           <div class="metric-item">
-            <span class="metric-label">支持率</span>
-            <strong id="hud-approval" class="metric-value">75%</strong>
+            <span class="metric-label">😊 開心度</span>
+            <strong id="hud-approval" class="metric-value">80%</strong>
           </div>
           <div class="metric-item">
-            <span class="metric-label">電力 ⚡</span>
+            <span class="metric-label">⚡ 電力</span>
             <strong id="hud-power" class="metric-value">0 / 0</strong>
           </div>
           <div class="metric-item">
-            <span class="metric-label">水源 💧</span>
+            <span class="metric-label">💧 水源</span>
             <strong id="hud-water" class="metric-value">0 / 0</strong>
           </div>
-          <div class="rci-box" title="住宅 (R) / 商業 (C) / 工業 (I) 需求">
+          <div class="rci-box" title="住宅 (R) / 商店 (C) / 工廠 (I) 想要蓋的程度">
             <div class="rci-col">
               <div class="rci-track"><div id="rci-r" class="rci-fill rci-r"></div></div>
-              <span>R</span>
+              <span>住</span>
             </div>
             <div class="rci-col">
               <div class="rci-track"><div id="rci-c" class="rci-fill rci-c"></div></div>
-              <span>C</span>
+              <span>商</span>
             </div>
             <div class="rci-col">
               <div class="rci-track"><div id="rci-i" class="rci-fill rci-i"></div></div>
-              <span>I</span>
+              <span>工</span>
             </div>
           </div>
         </div>
 
         <div class="controls-strip">
-          <div class="segmented" role="group" aria-label="模擬速度">
+          <div class="segmented" role="group" aria-label="時間速度">
             <button type="button" data-speed="0" class="seg-btn" title="暫停 (Space)">⏸</button>
-            <button type="button" data-speed="1" class="seg-btn active" title="正常速度">1x</button>
-            <button type="button" data-speed="2" class="seg-btn" title="快速">2x</button>
-            <button type="button" data-speed="3" class="seg-btn" title="極速">3x</button>
+            <button type="button" data-speed="1" class="seg-btn active">1x</button>
+            <button type="button" data-speed="2" class="seg-btn">2x</button>
+            <button type="button" data-speed="3" class="seg-btn">3x</button>
           </div>
 
-          <div class="segmented" role="group" aria-label="日夜時段">
+          <div class="segmented" role="group" aria-label="天空時間">
             <button type="button" data-time="auto" class="seg-btn active">自動</button>
-            <button type="button" data-time="day" class="seg-btn">日</button>
-            <button type="button" data-time="sunset" class="seg-btn">夕</button>
-            <button type="button" data-time="night" class="seg-btn">夜</button>
+            <button type="button" data-time="day" class="seg-btn">☀️</button>
+            <button type="button" data-time="sunset" class="seg-btn">🌇</button>
+            <button type="button" data-time="night" class="seg-btn">🌙</button>
           </div>
 
-          <div class="segmented" role="group" aria-label="資訊圖層">
-            <button type="button" data-overlay="normal" class="seg-btn active">標準</button>
-            <button type="button" data-overlay="power" class="seg-btn">電</button>
-            <button type="button" data-overlay="water" class="seg-btn">水</button>
-            <button type="button" data-overlay="services" class="seg-btn">服務</button>
-            <button type="button" data-overlay="pollution" class="seg-btn">污染</button>
-            <button type="button" data-overlay="desirability" class="seg-btn">宜居</button>
+          <div class="segmented" role="group" aria-label="地圖透視">
+            <button type="button" data-overlay="normal" class="seg-btn active">一般</button>
+            <button type="button" data-overlay="power" class="seg-btn">⚡</button>
+            <button type="button" data-overlay="water" class="seg-btn">💧</button>
+            <button type="button" data-overlay="services" class="seg-btn">🏫</button>
+            <button type="button" data-overlay="pollution" class="seg-btn">💨</button>
           </div>
 
           <div class="icon-actions">
-            <button type="button" id="btn-budget" class="action-btn">預算</button>
-            <button type="button" id="btn-mute" class="action-btn" title="音效開關">🔊</button>
-            <button type="button" id="btn-reset-cam" class="action-btn" title="重設視角 (R)">🎯</button>
-            <button type="button" id="btn-export" class="action-btn" title="匯出存檔">匯出</button>
-            <label class="action-btn file-btn" title="匯入存檔">
-              匯入
-              <input type="file" id="input-import" accept="application/json" hidden />
-            </label>
-            <button type="button" id="btn-new-city" class="action-btn danger" title="開新城市">重置</button>
+            <button type="button" id="btn-stickers" class="clay-pill accent-pink">⭐ 貼紙 <span id="sticker-count">0/8</span></button>
+            <button type="button" id="btn-budget" class="clay-pill accent-amber">🐷 撲滿</button>
+            <button type="button" id="btn-mute" class="clay-pill" title="聲音開關">🔊</button>
+            <button type="button" id="btn-reset-cam" class="clay-pill" title="回到中間 (R)">🎯</button>
+            <button type="button" id="btn-new-city" class="clay-pill danger" title="蓋新小鎮">🔄</button>
           </div>
         </div>
       </header>
 
-      <div id="advisor-bar" class="advisor-bar info" role="status">
-        <span class="advisor-tag">市政顧問</span>
-        <span id="advisor-text">歡迎就任市長！先鋪設道路連接電廠、水塔與住宅區吧。</span>
+      <section id="quest-card" class="quest-card clay-card" aria-label="小市長任務卡">
+        <div class="quest-head">
+          <span id="quest-emoji" class="quest-emoji">🏠</span>
+          <div class="quest-titles">
+            <span class="quest-tag">🎯 小市長任務</span>
+            <strong id="quest-title">歡迎新鄰居</strong>
+          </div>
+          <span id="quest-reward" class="quest-reward">+$200</span>
+        </div>
+        <p id="quest-desc" class="quest-desc">鋪設道路並規劃住宅區，讓人口達到 40 人</p>
+        <div class="quest-progress-row">
+          <div class="quest-bar"><div id="quest-fill" class="quest-fill"></div></div>
+          <span id="quest-num" class="quest-num">0 / 40</span>
+        </div>
+      </section>
+
+      <div id="advisor-bar" class="advisor-bar clay-card info" role="status">
+        <span class="advisor-tag">💬 小助手</span>
+        <span id="advisor-text">歡迎當小市長！先蓋幾條道路跟可愛小房子吧！</span>
       </div>
 
-      <aside id="budget-panel" class="side-panel hidden" aria-label="市政預算與稅率">
+      <aside id="budget-panel" class="side-panel clay-card hidden" aria-label="小豬撲滿與稅率">
         <div class="panel-header">
-          <h2>市政預算與政策</h2>
+          <h2>🐷 市政小豬撲滿</h2>
           <button type="button" id="budget-close" class="close-btn" aria-label="關閉">✕</button>
         </div>
         <div class="panel-body">
-          <label class="slider-row">
-            <span>市民稅率：<strong id="tax-val">9%</strong></span>
-            <input type="range" id="tax-slider" min="5" max="15" step="1" value="9" />
-          </label>
-          <div class="inspector-row"><span>每月稅收</span><strong id="budget-income">+$0</strong></div>
-          <div class="inspector-row"><span>設施維護</span><strong id="budget-upkeep">-$0</strong></div>
-          <div class="inspector-row"><span>貸款利息</span><strong id="budget-interest">-$0</strong></div>
+          <div class="tax-label">調整零用錢（稅率）政策：</div>
+          <div class="tax-tiers" role="group" aria-label="三段式稅率">
+            <button type="button" data-tax="6" class="tax-btn">😊 佛心 6%</button>
+            <button type="button" data-tax="9" class="tax-btn active">👍 標準 9%</button>
+            <button type="button" data-tax="12" class="tax-btn">💰 存錢 12%</button>
+          </div>
+          <div class="inspector-row"><span>每月收進來</span><strong id="budget-income" class="pos">+$0</strong></div>
+          <div class="inspector-row"><span>每月保養費</span><strong id="budget-upkeep" class="neg">-$0</strong></div>
           <hr class="divider" />
-          <div class="inspector-row"><span>目前債務</span><strong id="budget-debt">$0</strong></div>
+          <button type="button" id="btn-piggy-aid" class="clay-pill accent-amber full-btn">🐷 領取小豬撲滿補助 (+$250)</button>
           <div class="btn-row">
-            <button type="button" id="btn-loan" class="action-btn">借入 $1,000</button>
-            <button type="button" id="btn-repay" class="action-btn">償還 $500</button>
+            <button type="button" id="btn-export" class="clay-pill">💾 存檔下載</button>
+            <label class="clay-pill file-btn">
+              📂 讀取存檔
+              <input type="file" id="input-import" accept="application/json" hidden />
+            </label>
           </div>
         </div>
       </aside>
 
-      <aside id="inspector-panel" class="side-panel right hidden" aria-label="地塊資訊">
+      <aside id="inspector-panel" class="side-panel right clay-card hidden" aria-label="建築小檔案">
         <div class="panel-header">
-          <h2 id="inspector-title">地塊資訊</h2>
+          <h2 id="inspector-title">建築小檔案</h2>
           <button type="button" id="inspector-close" class="close-btn" aria-label="關閉">✕</button>
         </div>
         <div id="inspector-body" class="panel-body"></div>
       </aside>
 
-      <dialog id="crisis-dialog" class="crisis-dialog">
-        <h2>市政危機警報</h2>
-        <p>由於長期財政赤字且市民支持率過低，市議會發起了罷免動議！您可以立即申請緊急市政貸款重整財政，或重新開始一座新城市。</p>
-        <div class="btn-row">
-          <button type="button" id="crisis-loan" class="action-btn">申請緊急貸款 ($1,000)</button>
-          <button type="button" id="crisis-restart" class="action-btn danger">重開新城市</button>
+      <dialog id="sticker-dialog" class="clay-dialog">
+        <div class="panel-header">
+          <h2>⭐ 小市長榮譽貼紙簿</h2>
+          <button type="button" id="sticker-close" class="close-btn" aria-label="關閉">✕</button>
+        </div>
+        <p class="dialog-sub">完成各種酷炫建設，把 8 枚可愛黏土貼紙通通收集齊吧！</p>
+        <div id="sticker-grid" class="sticker-grid"></div>
+      </dialog>
+
+      <dialog id="event-dialog" class="clay-dialog event-dialog">
+        <div id="event-emoji" class="event-big-emoji">🎪</div>
+        <h2 id="event-title">快樂馬戲團來囉！</h2>
+        <p id="event-desc" class="event-desc"></p>
+        <div class="event-choices">
+          <button type="button" id="event-choice-0" class="clay-pill accent-pink choice-btn"></button>
+          <button type="button" id="event-choice-1" class="clay-pill accent-blue choice-btn"></button>
         </div>
       </dialog>
 
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
       <nav class="hud-bottom" aria-label="建造工具列">
-        <div id="toolbar" class="toolbar"></div>
+        <div id="toolbar" class="toolbar clay-card"></div>
         <div class="hint-line">
-          <span>左鍵拖曳：建造／鋪路</span>
-          <span>右鍵拖曳：旋轉視角</span>
-          <span>滾輪：縮放</span>
-          <span>WASD：移動鏡頭</span>
+          <span>👆 點擊／拖曳：蓋房子</span>
+          <span>🔄 右鍵拖曳：轉動視角</span>
+          <span>🔎 滾輪／雙指：放大縮小</span>
         </div>
       </nav>
     </div>

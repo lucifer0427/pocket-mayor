@@ -15,7 +15,8 @@ export type ZoneType =
   | 'park'
   | 'clinic'
   | 'school'
-  | 'safety_station';
+  | 'safety_station'
+  | 'ferris_wheel';
 
 export type ToolType = 'inspect' | ZoneType | 'bulldoze';
 
@@ -24,6 +25,50 @@ export type OverlayMode = 'normal' | 'power' | 'water' | 'desirability' | 'servi
 export type TimeOfDayMode = 'auto' | 'day' | 'sunset' | 'night';
 
 export type SimSpeed = 0 | 1 | 2 | 3;
+
+export type StickerId =
+  | 'first_builder'
+  | 'bridge_master'
+  | 'green_hero'
+  | 'park_lover'
+  | 'care_mayor'
+  | 'skyscraper'
+  | 'ferris_night'
+  | 'happy_town';
+
+export interface StickerMeta {
+  id: StickerId;
+  emoji: string;
+  title: string;
+  description: string;
+}
+
+export interface QuestProgress {
+  id: string;
+  emoji: string;
+  title: string;
+  description: string;
+  reward: number;
+  current: number;
+  target: number;
+  completed: boolean;
+}
+
+export interface EventChoice {
+  label: string;
+  cost: number;
+  fundsDelta: number;
+  approvalBonus: number;
+  resultToast: string;
+}
+
+export interface CityEvent {
+  id: string;
+  emoji: string;
+  title: string;
+  description: string;
+  choices: [EventChoice, EventChoice];
+}
 
 export interface TileData {
   x: number;
@@ -40,6 +85,7 @@ export interface TileData {
   hasClinic: boolean;
   hasSchool: boolean;
   hasSafety: boolean;
+  hasFerris: boolean;
   waterfront: boolean;
   population: number;
   variant: number;
@@ -47,9 +93,9 @@ export interface TileData {
 
 export interface CityStats {
   funds: number;
-  debt: number;
   taxRate: number;
   approval: number;
+  eventApprovalBoost: number;
   cityTier: string;
   nextMilestonePop: number;
   population: number;
@@ -62,12 +108,11 @@ export interface CityStats {
   demandI: number;
   incomePerMonth: number;
   upkeepPerMonth: number;
-  loanInterestPerMonth: number;
   powerSupply: number;
   powerDemand: number;
   waterSupply: number;
   waterDemand: number;
-  crisisMonths: number;
+  piggyBankCooldown: number;
 }
 
 export interface AdvisorTip {
@@ -77,6 +122,7 @@ export interface AdvisorTip {
 
 export interface ToolMeta {
   id: ToolType;
+  emoji: string;
   label: string;
   hotkey: string;
   cost: number;
@@ -89,125 +135,149 @@ export interface ToolMeta {
 export const TOOL_LIST: ToolMeta[] = [
   {
     id: 'inspect',
-    label: '檢視',
+    emoji: '🔍',
+    label: '看看',
     hotkey: 'Q',
     cost: 0,
     upkeep: 0,
-    description: '點擊地塊查看電力、水源、服務覆蓋與地價',
+    description: '點房子看看裡面住幾個人，還會 Q 彈一下喔！',
     accent: '#64748b',
   },
   {
     id: 'road',
+    emoji: '🛣️',
     label: '道路/橋',
     hotkey: '1',
     cost: 15,
     upkeep: 1,
-    description: '連接分區並傳導水電；跨越水域自動建橋 ($45)',
-    accent: '#475569',
+    description: '把房子連起來並傳送水電，蓋在河上會變成橋 ($45)',
+    accent: '#64748b',
   },
   {
     id: 'residential',
+    emoji: '🏠',
     label: '住宅區',
     hotkey: '2',
     cost: 40,
     upkeep: 0,
-    description: '吸引市民入住並提供稅收與勞動力',
-    accent: '#22c55e',
+    description: '可愛小房子！讓新市民搬進來住並繳零用錢',
+    accent: '#34d399',
   },
   {
     id: 'commercial',
-    label: '商業區',
+    emoji: '🏪',
+    label: '商店區',
     hotkey: '3',
     cost: 55,
     upkeep: 0,
-    description: '提供商業就業與高稅收，需鄰近住宅與教育',
-    accent: '#3b82f6',
+    description: '熱鬧商店街！讓大家逛街上班、賺更多金幣',
+    accent: '#60a5fa',
   },
   {
     id: 'industrial',
-    label: '工業區',
+    emoji: '🏭',
+    label: '工廠區',
     hotkey: '4',
     cost: 60,
     upkeep: 0,
-    description: '初期經濟引擎，但會產生污染影響周邊住宅',
-    accent: '#f59e0b',
+    description: '提供很多工作，但會有煙霧，記得離住宅遠一點',
+    accent: '#fbbf24',
   },
   {
     id: 'power_plant',
-    label: '燃煤電廠',
+    emoji: '⚡',
+    label: '發電廠',
     hotkey: '5',
-    cost: 260,
-    upkeep: 18,
+    cost: 240,
+    upkeep: 16,
     radius: 3,
-    description: '提供 120 電力，造價低但會產生局部空氣污染',
-    accent: '#eab308',
+    description: '便宜又發電多 (120)，但附近會有點灰塵',
+    accent: '#facc15',
   },
   {
     id: 'solar_plant',
-    label: '太陽能廠',
+    emoji: '☀️',
+    label: '太陽能',
     hotkey: '6',
-    cost: 480,
-    upkeep: 8,
-    description: '提供 100 潔淨電力，零污染且維護費低',
+    cost: 420,
+    upkeep: 6,
+    description: '超環保的乾淨電力 (100)，完全沒有煙霧！',
     accent: '#38bdf8',
   },
   {
     id: 'water_tower',
+    emoji: '💧',
     label: '水塔',
     hotkey: '7',
-    cost: 180,
-    upkeep: 10,
-    description: '提供 120 水源（鄰近河流可提升至 160）',
-    accent: '#06b6d4',
+    cost: 160,
+    upkeep: 8,
+    description: '提供乾淨自來水 (120)，蓋在河邊會變 160！',
+    accent: '#22d3ee',
   },
   {
     id: 'park',
-    label: '公園',
+    emoji: '🌳',
+    label: '小公園',
     hotkey: '8',
     cost: 50,
-    upkeep: 3,
+    upkeep: 2,
     radius: 4,
-    description: '提升周邊地價與宜居度並減緩工業污染',
-    accent: '#10b981',
+    description: '種樹做噴泉，趕走煙霧讓鄰居變超開心！',
+    accent: '#4ade80',
   },
   {
     id: 'clinic',
-    label: '診所',
+    emoji: '🏥',
+    label: '小診所',
     hotkey: '9',
-    cost: 220,
-    upkeep: 14,
+    cost: 200,
+    upkeep: 12,
     radius: 6,
-    description: '提升半徑 6 格居民健康、支持率與住宅等級上限',
-    accent: '#f43f5e',
+    description: '照顧 6 格內的市民健康，幫助房子升級大樓',
+    accent: '#fb7185',
   },
   {
     id: 'school',
-    label: '學校',
+    emoji: '🏫',
+    label: '快樂學校',
     hotkey: '0',
-    cost: 250,
-    upkeep: 16,
+    cost: 220,
+    upkeep: 14,
     radius: 6,
-    description: '提升半徑 6 格教育水準，加速住宅與商業升級',
-    accent: '#8b5cf6',
+    description: '讓 6 格內的小朋友上學，商店和房子升級更快',
+    accent: '#a78bfa',
   },
   {
     id: 'safety_station',
-    label: '警消局',
+    emoji: '🚒',
+    label: '消防警局',
     hotkey: 'F',
-    cost: 230,
-    upkeep: 15,
+    cost: 210,
+    upkeep: 12,
     radius: 7,
-    description: '保護半徑 7 格治安與消防安全，大幅提升地價',
-    accent: '#ef4444',
+    description: '守護 7 格內的安全，大家住起來更安心！',
+    accent: '#f87171',
+  },
+  {
+    id: 'ferris_wheel',
+    emoji: '🎡',
+    label: '摩天輪',
+    hotkey: 'M',
+    cost: 450,
+    upkeep: 15,
+    radius: 8,
+    description: '夢幻地標！會旋轉發光，讓 8 格內開心度大爆發',
+    accent: '#f472b6',
   },
   {
     id: 'bulldoze',
-    label: '拆除',
+    emoji: '🧹',
+    label: '清理',
     hotkey: 'B',
     cost: 5,
     upkeep: 0,
-    description: '清除道路、建築或整平樹林',
-    accent: '#dc2626',
+    description: '把不需要的道路、房子或樹林整理乾淨',
+    accent: '#ef4444',
   },
 ];
 

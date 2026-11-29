@@ -29,7 +29,7 @@ function bootstrap(): void {
     renderer = new CityRenderer(viewport, sim);
   } catch (err) {
     viewport.innerHTML =
-      '<div style="padding:2rem;font-family:sans-serif"><h2>無法初始化 WebGL</h2><p>您的瀏覽器或裝置目前不支援 WebGL2 3D 渲染。</p></div>';
+      '<div style="padding:2rem;font-family:sans-serif"><h2>無法啟動 3D 畫面</h2><p>請使用支援 WebGL2 的現代瀏覽器開啟喔！</p></div>';
     console.error(err);
     return;
   }
@@ -53,23 +53,25 @@ function bootstrap(): void {
     },
     onTaxChange: (rate) => {
       sim.setTaxRate(rate);
+      sound.playPlace(false);
     },
-    onTakeLoan: () => {
-      if (sim.takeLoan()) {
+    onClaimPiggyAid: () => {
+      if (sim.claimPiggyBankAid()) {
         sound.playLevelUp();
-        hud.showToast('已申請 $1,000 市政貸款');
-      } else {
-        sound.playError();
-        hud.showToast('已達最高貸款額度上限');
+        renderer.celebrateCenter();
+        hud.showToast('🐷 領到了 $250 小豬撲滿補助金！');
       }
     },
-    onRepayLoan: () => {
-      if (sim.repayLoan()) {
-        sound.playPlace(false);
-        hud.showToast('已償還 $500 債務');
+    onResolveEvent: (choiceIndex) => {
+      const msg = sim.resolveActiveEvent(choiceIndex);
+      if (msg) {
+        hud.closeEventModal();
+        sound.playLevelUp();
+        renderer.celebrateCenter();
+        hud.showToast(msg);
       } else {
         sound.playError();
-        hud.showToast('目前無債務或資金不足');
+        hud.showToast('🪙 金幣不夠選這個喔，試試另一個選項吧！');
       }
     },
     onToggleMute: () => {
@@ -85,10 +87,10 @@ function bootstrap(): void {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `pocket-mayor-${sim.stats.year}-${sim.stats.month}.json`;
+      a.download = `clay-mayor-${sim.stats.year}-${sim.stats.month}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      hud.showToast('已匯出城市存檔');
+      hud.showToast('💾 已下載你的黏土小鎮存檔！');
     },
     onImport: (file) => {
       void file.text().then((text) => {
@@ -96,12 +98,12 @@ function bootstrap(): void {
           const parsed = JSON.parse(text) as SavePayload;
           if (deserializeSimulation(sim, parsed)) {
             saveToLocalStorage(sim);
-            hud.showToast('已成功載入城市存檔');
+            hud.showToast('📂 讀取成功！歡迎回到你的小鎮！');
           } else {
-            hud.showToast('存檔格式不相容');
+            hud.showToast('這個存檔版本不相容喔！');
           }
         } catch {
-          hud.showToast('讀取存檔失敗');
+          hud.showToast('讀取存檔失敗了');
         }
       });
     },
@@ -110,32 +112,48 @@ function bootstrap(): void {
       sim.reset(Date.now() & 0xffff);
       sim.seedStarterTown();
       hud.showInspector(null);
-      hud.showToast('已重置為全新地形城市');
+      hud.showToast('🧱 已打造一座全新的黏土小鎮！');
     },
   });
 
   if (loaded) {
-    hud.showToast('已自動恢復上次的城市進度');
+    hud.showToast('🧱 歡迎回來！已幫你恢復上次的黏土小鎮');
   }
 
+  const refreshHud = () => {
+    hud.updateStats(sim.stats, sim.getAdvisorTip(), sim.getActiveQuest(), sim.unlockedStickers);
+  };
+
   sim.onChange = () => {
-    hud.updateStats(sim.stats, sim.getAdvisorTip());
+    refreshHud();
     renderer.syncGrid();
   };
 
-  sim.onLevelUp = () => {
+  sim.onLevelUp = (tile) => {
     sound.playLevelUp();
+    renderer.celebrateAtTile(tile.x, tile.z);
   };
 
   sim.onMilestone = (tier, bonus) => {
     sound.playLevelUp();
-    hud.showToast(`🎉 城市晉升為「${tier}」，獲得補助 $${bonus}！`);
+    renderer.celebrateCenter();
+    hud.showToast(`🎉 恭喜！小鎮升級成「${tier}」，獲得 $${bonus} 獎勵！`);
   };
 
-  sim.onCrisis = () => {
-    sound.playError();
-    hud.setActiveSpeed(0);
-    hud.showCrisisModal();
+  sim.onQuestComplete = (quest) => {
+    sound.playLevelUp();
+    renderer.celebrateCenter();
+    hud.showToast(`🎯 完成任務「${quest.title}」！獲得 $${quest.reward} 金幣！`);
+  };
+
+  sim.onStickerUnlock = (sticker) => {
+    sound.playLevelUp();
+    hud.showToast(`⭐ 收集到新貼紙：${sticker.emoji} ${sticker.title}！`);
+  };
+
+  sim.onEventTrigger = (event) => {
+    sound.playBoing();
+    hud.showEventModal(event, sim.stats.funds);
   };
 
   renderer.onTileAction = (x, z, tool) => {
@@ -145,18 +163,24 @@ function bootstrap(): void {
         sound.playBulldoze();
       } else {
         sound.playPlace(tool === 'road');
+        if (tool === 'ferris_wheel') {
+          renderer.celebrateAtTile(x, z);
+        }
       }
       saveToLocalStorage(sim);
     } else if (res.reason === 'insufficient_funds') {
       sound.playError();
-      hud.showToast('城市資金不足！');
+      hud.showToast('🪙 金幣不夠囉！試試完成任務或開小豬撲滿！');
     } else if (res.reason === 'terrain_blocked') {
       sound.playError();
-      hud.showToast('此地形無法建造該設施（水域僅可架橋）');
+      hud.showToast('🌊 河面上只能蓋橋，小山丘上不能蓋房子喔！');
     }
   };
 
   renderer.onInspectTile = (tile) => {
+    if (tile && tile.zone !== 'none') {
+      sound.playBoing();
+    }
     hud.showInspector(tile);
   };
 
@@ -194,7 +218,7 @@ function bootstrap(): void {
 
   window.setInterval(() => saveToLocalStorage(sim), 10000);
 
-  hud.updateStats(sim.stats, sim.getAdvisorTip());
+  refreshHud();
 
   let lastTime = performance.now();
   let elapsed = 0;
@@ -206,7 +230,7 @@ function bootstrap(): void {
       lastTime = now;
       return;
     }
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
     lastTime = now;
     elapsed += dt;
 

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -19,9 +21,9 @@ import { CameraRig } from './CameraRig';
 import { EnvironmentRenderer } from './EnvironmentRenderer';
 import { VehicleRenderer } from './VehicleRenderer';
 
-const SKY_DAY = new THREE.Color(0xcce7f8);
-const SKY_SUNSET = new THREE.Color(0xfdba74);
-const SKY_NIGHT = new THREE.Color(0x0f172a);
+const SKY_DAY = new THREE.Color(0xdbeafe);
+const SKY_SUNSET = new THREE.Color(0xfed7aa);
+const SKY_NIGHT = new THREE.Color(0x1e293b);
 
 export class CityRenderer {
   private readonly container: HTMLElement;
@@ -31,6 +33,8 @@ export class CityRenderer {
   readonly cameraRig: CameraRig;
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
+  private readonly pmremGen: THREE.PMREMGenerator;
+  private readonly envRT: THREE.WebGLRenderTarget;
 
   private readonly assetFactory = new AssetFactory();
   private readonly env = new EnvironmentRenderer(GRID_SIZE);
@@ -39,7 +43,7 @@ export class CityRenderer {
   private readonly overlayRoot = new THREE.Group();
   private readonly tileMeshes = new Map<number, THREE.Group>();
   private readonly tileSignature = new Map<number, string>();
-  private readonly popAnimations = new Map<THREE.Group, number>();
+  private readonly jellyAnimations = new Map<THREE.Group, number>();
   private readonly overlayMeshes: THREE.Mesh[] = [];
 
   private sunLight!: THREE.DirectionalLight;
@@ -76,34 +80,42 @@ export class CityRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.06;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.scene.background = SKY_DAY.clone();
-    this.scene.fog = new THREE.Fog(SKY_DAY.getHex(), 58, 145);
+    this.scene.fog = new THREE.Fog(SKY_DAY.getHex(), 62, 150);
+
+    // Soft studio lighting environment for tactile polymer clay surfaces
+    this.pmremGen = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRT = this.pmremGen.fromScene(roomEnv, 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.42;
+    roomEnv.dispose();
 
     this.cameraRig = new CameraRig(width / height);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.cameraRig.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.32, 0.45, 0.85);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.25, 0.45, 0.88);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
     this.setupLights();
-    this.setupGround();
+    this.setupDioramaBase();
 
     this.scene.add(this.env.group);
     this.scene.add(this.tileRoot);
     this.scene.add(this.overlayRoot);
     this.scene.add(this.vehicles.mesh);
 
-    const ghostGeom = new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.22, TILE_SIZE * 0.96);
+    const ghostGeom = new RoundedBoxGeometry(TILE_SIZE * 0.94, 0.24, TILE_SIZE * 0.94, 3, 0.08);
     const ghostMat = new THREE.MeshBasicMaterial({
-      color: 0x22c55e,
+      color: 0x34d399,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.48,
       depthWrite: false,
     });
     this.ghostMesh = new THREE.Mesh(ghostGeom, ghostMat);
@@ -131,10 +143,10 @@ export class CityRenderer {
   }
 
   private setupLights(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x4d7c0f, 0.85);
+    this.hemiLight = new THREE.HemisphereLight(0xfffbeb, 0x86efac, 0.9);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.85);
+    this.sunLight = new THREE.DirectionalLight(0xfff7ed, 1.65);
     this.sunLight.position.set(28, 42, 22);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
@@ -150,19 +162,27 @@ export class CityRenderer {
     this.scene.add(this.sunLight.target);
   }
 
-  private setupGround(): void {
+  private setupDioramaBase(): void {
     const mapSpan = GRID_SIZE * TILE_SIZE;
-    const apronGeom = new THREE.BoxGeometry(mapSpan + 16, 1.6, mapSpan + 16);
-    const apronMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.95 });
-    const apron = new THREE.Mesh(apronGeom, apronMat);
-    apron.position.y = -1.1;
-    apron.receiveShadow = true;
-    this.scene.add(apron);
+    // Double-layered rounded clay toy diorama base (caramel terracotta soil + pastel trim)
+    const rimGeom = new RoundedBoxGeometry(mapSpan + 6, 0.7, mapSpan + 6, 3, 0.25);
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x86d96c, roughness: 0.85, metalness: 0 });
+    const rim = new THREE.Mesh(rimGeom, rimMat);
+    rim.position.y = -0.68;
+    rim.receiveShadow = true;
+    this.scene.add(rim);
+
+    const earthGeom = new RoundedBoxGeometry(mapSpan + 8, 2.2, mapSpan + 8, 3, 0.45);
+    const earthMat = new THREE.MeshStandardMaterial({ color: 0xd99b66, roughness: 0.88, metalness: 0 });
+    const earth = new THREE.Mesh(earthGeom, earthMat);
+    earth.position.y = -1.95;
+    earth.receiveShadow = true;
+    this.scene.add(earth);
 
     const gridHelper = new THREE.GridHelper(mapSpan, GRID_SIZE, 0x1e293b, 0x1e293b);
     gridHelper.position.y = 0.025;
     (gridHelper.material as THREE.Material).transparent = true;
-    (gridHelper.material as THREE.Material).opacity = 0.08;
+    (gridHelper.material as THREE.Material).opacity = 0.06;
     this.scene.add(gridHelper);
   }
 
@@ -199,6 +219,24 @@ export class CityRenderer {
     this.timeMode = mode;
   }
 
+  celebrateAtTile(x: number, z: number): void {
+    const { wx, wz } = CityGrid.gridToWorld(x, z, this.sim.grid.size);
+    this.env.spawnConfetti(wx, wz, 24);
+  }
+
+  celebrateCenter(): void {
+    const t = this.cameraRig.getTarget();
+    this.env.spawnConfetti(t.x, t.z, 32);
+  }
+
+  bounceTile(x: number, z: number): void {
+    const idx = this.sim.grid.index(x, z);
+    const group = this.tileMeshes.get(idx);
+    if (group) {
+      this.jellyAnimations.set(group, 0);
+    }
+  }
+
   syncGrid(): void {
     for (const tile of this.sim.grid.tiles) {
       const idx = this.sim.grid.index(tile.x, tile.z);
@@ -213,7 +251,7 @@ export class CityRenderer {
 
       const prev = this.tileMeshes.get(idx);
       if (prev) {
-        this.popAnimations.delete(prev);
+        this.jellyAnimations.delete(prev);
         this.tileRoot.remove(prev);
         this.tileMeshes.delete(idx);
       }
@@ -223,8 +261,7 @@ export class CityRenderer {
         const { wx, wz } = CityGrid.gridToWorld(tile.x, tile.z, this.sim.grid.size);
         group.position.set(wx, 0, wz);
         if (tile.zone !== 'road') {
-          group.scale.set(0.25, 0.25, 0.25);
-          this.popAnimations.set(group, 0);
+          this.jellyAnimations.set(group, 0);
         }
         this.tileRoot.add(group);
         this.tileMeshes.set(idx, group);
@@ -250,22 +287,22 @@ export class CityRenderer {
       mesh.visible = true;
 
       if (this.overlayMode === 'power') {
-        mat.color.setHex(tile.powered ? 0xfacc15 : 0x334155);
+        mat.color.setHex(tile.powered ? 0xfde047 : 0x475569);
         mat.opacity = tile.powered ? 0.52 : 0.2;
       } else if (this.overlayMode === 'water') {
-        mat.color.setHex(tile.watered ? 0x38bdf8 : 0x334155);
+        mat.color.setHex(tile.watered ? 0x38bdf8 : 0x475569);
         mat.opacity = tile.watered ? 0.52 : 0.2;
       } else if (this.overlayMode === 'desirability') {
         const ratio = tile.desirability / 100;
-        mat.color.setRGB(1 - ratio, ratio, 0.2);
+        mat.color.setRGB(1 - ratio, ratio, 0.25);
         mat.opacity = 0.45;
       } else if (this.overlayMode === 'services') {
         const ratio = tile.serviceScore / 100;
-        mat.color.setRGB(0.2, 0.35 + ratio * 0.65, 0.95);
+        mat.color.setRGB(0.25, 0.4 + ratio * 0.6, 0.98);
         mat.opacity = tile.serviceScore > 0 ? 0.55 : 0.16;
       } else if (this.overlayMode === 'pollution') {
         const ratio = tile.pollution / 100;
-        mat.color.setRGB(0.3 + ratio * 0.7, 0.25 * (1 - ratio), 0.1);
+        mat.color.setRGB(0.35 + ratio * 0.65, 0.25 * (1 - ratio), 0.15);
         mat.opacity = tile.pollution > 0 ? 0.55 : 0.12;
       }
     }
@@ -295,12 +332,12 @@ export class CityRenderer {
 
     const mat = this.ghostMesh.material as THREE.MeshBasicMaterial;
     if (this.activeTool === 'inspect') {
-      mat.color.setHex(0xf8fafc);
-      mat.opacity = 0.28;
+      mat.color.setHex(0xffffff);
+      mat.opacity = 0.3;
     } else {
       const check = this.sim.canPlaceTool(x, z, this.activeTool);
-      mat.color.setHex(check.changed ? 0x22c55e : 0xef4444);
-      mat.opacity = 0.48;
+      mat.color.setHex(check.changed ? 0x34d399 : 0xfb7185);
+      mat.opacity = 0.5;
     }
   }
 
@@ -334,6 +371,7 @@ export class CityRenderer {
         this.isPanning = true;
         if (this.activeTool === 'inspect') {
           const hit = this.pickGridTile(e.clientX, e.clientY);
+          if (hit) this.bounceTile(hit.x, hit.z);
           this.onInspectTile?.(hit ? this.sim.grid.getTile(hit.x, hit.z) : null);
         }
         return;
@@ -452,7 +490,6 @@ export class CityRenderer {
   };
 
   private updateDayNight(elapsedTime: number): void {
-    // cycle: 0 = noon, 0.5 = sunset, 1 = night
     let phase = 0;
     if (this.timeMode === 'day') {
       phase = 0;
@@ -461,7 +498,6 @@ export class CityRenderer {
     } else if (this.timeMode === 'night') {
       phase = 1;
     } else {
-      // Smooth 90-second full day-night cycle
       phase = (Math.sin(elapsedTime * ((Math.PI * 2) / 90) - Math.PI / 2) + 1) * 0.5;
     }
 
@@ -478,18 +514,17 @@ export class CityRenderer {
     const nightFactor = Math.max(0, (phase - 0.35) / 0.65);
     this.assetFactory.setNightIntensity(nightFactor);
     this.env.setNightIntensity(nightFactor);
-    this.bloomPass.strength = 0.15 + nightFactor * 0.35;
+    this.scene.environmentIntensity = 0.28 - nightFactor * 0.18;
+    this.bloomPass.strength = 0.12 + nightFactor * 0.34;
 
-    // Sun intensity & color
-    this.sunLight.intensity = 1.85 - nightFactor * 1.45;
+    this.sunLight.intensity = 1.48 - nightFactor * 1.12;
     this.sunLight.color.lerpColors(
-      new THREE.Color(0xfffbeb),
-      phase < 0.6 ? new THREE.Color(0xfb923c) : new THREE.Color(0x60a5fa),
+      new THREE.Color(0xfff7ed),
+      phase < 0.6 ? new THREE.Color(0xfdba74) : new THREE.Color(0x93c5fd),
       phase,
     );
-    this.hemiLight.intensity = 0.85 - nightFactor * 0.52;
+    this.hemiLight.intensity = 0.72 - nightFactor * 0.4;
 
-    // Follow camera target for crisp shadows
     const target = this.cameraRig.getTarget();
     const angle = 0.6 + phase * 1.1;
     this.sunLight.position.set(
@@ -506,24 +541,32 @@ export class CityRenderer {
     this.env.update(dt, elapsedTime, GRID_SIZE * TILE_SIZE);
     this.vehicles.update(dt, this.sim.grid);
 
-    // Pop-in bounce animations
-    for (const [group, progress] of this.popAnimations.entries()) {
-      const next = Math.min(1, progress + dt * 4.5);
-      const s = next < 0.7 ? 0.25 + (next / 0.7) * 0.85 : 1.1 - ((next - 0.7) / 0.3) * 0.1;
-      group.scale.set(s, s, s);
+    // Squash & Stretch clay jelly bounce animation
+    const safeDt = Math.max(0.001, dt);
+    for (const [group, progress] of Array.from(this.jellyAnimations.entries())) {
+      const next = Math.min(1, progress + safeDt * 3.2);
+      const decay = Math.exp(-4.5 * next);
+      const wobble = Math.sin(next * Math.PI * 3.5) * decay;
+      const sy = Math.max(0.5, 1 + wobble * 0.3);
+      const sxz = Math.max(0.6, 1 - wobble * 0.2);
+      group.scale.set(sxz, sy, sxz);
       if (next >= 1) {
         group.scale.set(1, 1, 1);
-        this.popAnimations.delete(group);
+        this.jellyAnimations.delete(group);
       } else {
-        this.popAnimations.set(group, next);
+        this.jellyAnimations.set(group, next);
       }
     }
 
-    // Gentle bob animation for utility warning badges
+    // Rotate Ferris Wheels & bob warning bubbles
     for (const group of this.tileMeshes.values()) {
+      const rotor = group.getObjectByName('ferris-wheel-rotor');
+      if (rotor) {
+        rotor.rotation.z = elapsedTime * 0.6;
+      }
       const badge = group.getObjectByName('warning-badge');
       if (badge) {
-        badge.rotation.y = elapsedTime * 2.2;
+        badge.position.y += Math.sin(elapsedTime * 4) * dt * 0.15;
       }
     }
 
@@ -535,6 +578,8 @@ export class CityRenderer {
     this.assetFactory.dispose();
     this.env.dispose();
     this.vehicles.dispose();
+    this.envRT.dispose();
+    this.pmremGen.dispose();
     this.composer.dispose();
     this.renderer.dispose();
   }

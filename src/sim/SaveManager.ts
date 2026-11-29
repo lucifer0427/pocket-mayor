@@ -1,26 +1,30 @@
 import { Simulation } from './Simulation';
-import type { CityStats, TerrainType, ZoneType } from './types';
+import type { CityStats, StickerId, TerrainType, ZoneType } from './types';
 
-const STORAGE_KEY = 'pocket-mayor-save-v2';
+const STORAGE_KEY = 'pocket-mayor-save-v3';
 
 export interface SavePayload {
-  version: 2;
+  version: 3;
   size: number;
   stats: CityStats;
-  tiles: Array<[TerrainType, ZoneType, number, number]>; // [terrain, zone, level, variant]
+  completedQuests: string[];
+  unlockedStickers: StickerId[];
+  tiles: Array<[TerrainType, ZoneType, number, number]>;
 }
 
 export function serializeSimulation(sim: Simulation): SavePayload {
   return {
-    version: 2,
+    version: 3,
     size: sim.grid.size,
     stats: { ...sim.stats },
+    completedQuests: Array.from(sim.completedQuests),
+    unlockedStickers: Array.from(sim.unlockedStickers),
     tiles: sim.grid.tiles.map((t) => [t.terrain, t.zone, t.level, t.variant]),
   };
 }
 
 export function deserializeSimulation(sim: Simulation, payload: SavePayload): boolean {
-  if (!payload || payload.version !== 2 || payload.size !== sim.grid.size) {
+  if (!payload || payload.version !== 3 || payload.size !== sim.grid.size) {
     return false;
   }
   if (!Array.isArray(payload.tiles) || payload.tiles.length !== sim.grid.tiles.length) {
@@ -37,6 +41,13 @@ export function deserializeSimulation(sim: Simulation, payload: SavePayload): bo
   }
   sim.grid.recomputeWaterfront();
   sim.stats = { ...Simulation.createInitialStats(), ...payload.stats };
+
+  sim.completedQuests.clear();
+  for (const q of payload.completedQuests ?? []) sim.completedQuests.add(q);
+
+  sim.unlockedStickers.clear();
+  for (const s of payload.unlockedStickers ?? []) sim.unlockedStickers.add(s);
+
   sim.recalculate();
   sim.syncMilestonesFromPopulation();
   sim.onChange?.();

@@ -14,15 +14,38 @@ interface SmokeParticle {
   maxLife: number;
 }
 
-const MAX_TREES = 550;
+interface ConfettiParticle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  color: THREE.Color;
+}
+
+const MAX_TREES = 520;
 const MAX_ROCKS = 180;
 const MAX_LIGHTS = 260;
-const MAX_CLOUDS = 16;
-const MAX_SMOKE = 90;
+const MAX_CLOUD_PUFFS = 48;
+const MAX_SMOKE = 80;
+const MAX_CONFETTI = 120;
+
+const CONFETTI_COLORS = [
+  new THREE.Color(0xfb7185),
+  new THREE.Color(0xfde047),
+  new THREE.Color(0x34d399),
+  new THREE.Color(0x38bdf8),
+  new THREE.Color(0xc084fc),
+  new THREE.Color(0xfb923c),
+];
 
 export class EnvironmentRenderer {
   readonly group = new THREE.Group();
   private readonly texFactory = new TextureFactory();
+  private readonly clayBump: THREE.CanvasTexture;
 
   private terrainMesh: THREE.Mesh | null = null;
   private readonly waterMesh: THREE.Mesh;
@@ -30,8 +53,9 @@ export class EnvironmentRenderer {
   private readonly waterTex: THREE.CanvasTexture;
 
   private readonly treeTrunks: THREE.InstancedMesh;
-  private readonly treeCrownLow: THREE.InstancedMesh;
-  private readonly treeCrownHigh: THREE.InstancedMesh;
+  private readonly treePuffA: THREE.InstancedMesh;
+  private readonly treePuffB: THREE.InstancedMesh;
+  private readonly treePuffC: THREE.InstancedMesh;
   private readonly rockMeshes: THREE.InstancedMesh;
 
   private readonly lightPoles: THREE.InstancedMesh;
@@ -39,25 +63,28 @@ export class EnvironmentRenderer {
   private readonly lightBulbMat: THREE.MeshStandardMaterial;
   private readonly cloudMeshes: THREE.InstancedMesh;
   private readonly smokeMeshes: THREE.InstancedMesh;
+  private readonly confettiMeshes: THREE.InstancedMesh;
 
-  private clouds: Array<{ x: number; y: number; z: number; speed: number; sx: number; sz: number }> = [];
+  private clouds: Array<{ x: number; y: number; z: number; speed: number; scale: number }> = [];
   private smokeSources: Array<{ x: number; y: number; z: number }> = [];
   private particles: SmokeParticle[] = [];
+  private confetti: ConfettiParticle[] = [];
   private dummy = new THREE.Object3D();
 
   constructor(size = GRID_SIZE) {
     const mapSpan = size * TILE_SIZE;
+    this.clayBump = this.texFactory.createClayBumpTexture();
 
-    // Flowing water plane with procedural ripple texture
+    // Pastel flowing water plane
     this.waterTex = this.texFactory.createWaterTexture();
-    const waterGeom = new THREE.PlaneGeometry(mapSpan + 14, mapSpan + 14);
+    const waterGeom = new THREE.PlaneGeometry(mapSpan + 8, mapSpan + 8);
     this.waterMat = new THREE.MeshStandardMaterial({
       map: this.waterTex,
-      color: 0x38bdf8,
-      roughness: 0.14,
-      metalness: 0.3,
+      color: 0x7dd3fc,
+      roughness: 0.28,
+      metalness: 0.05,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.86,
     });
     this.waterMesh = new THREE.Mesh(waterGeom, this.waterMat);
     this.waterMesh.rotation.x = -Math.PI / 2;
@@ -65,76 +92,121 @@ export class EnvironmentRenderer {
     this.waterMesh.receiveShadow = true;
     this.group.add(this.waterMesh);
 
-    // Multi-tiered stylized pine trees
-    const trunkGeom = new THREE.CylinderGeometry(0.07, 0.11, 0.42, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.92 });
+    // Puffy 3-ball clay trees
+    const trunkGeom = new THREE.CylinderGeometry(0.09, 0.13, 0.44, 8);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      roughness: 0.85,
+      metalness: 0,
+      bumpMap: this.clayBump,
+      bumpScale: 0.015,
+    });
     this.treeTrunks = new THREE.InstancedMesh(trunkGeom, trunkMat, MAX_TREES);
     this.treeTrunks.castShadow = true;
 
-    const lowGeom = new THREE.ConeGeometry(0.46, 0.72, 7);
-    const highGeom = new THREE.ConeGeometry(0.32, 0.62, 7);
-    const foliageMat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
-    this.treeCrownLow = new THREE.InstancedMesh(lowGeom, foliageMat, MAX_TREES);
-    this.treeCrownHigh = new THREE.InstancedMesh(highGeom, foliageMat, MAX_TREES);
-    this.treeCrownLow.castShadow = true;
-    this.treeCrownHigh.castShadow = true;
-    this.group.add(this.treeTrunks, this.treeCrownLow, this.treeCrownHigh);
+    const puffGeom = new THREE.IcosahedronGeometry(0.38, 1);
+    const foliageMat = new THREE.MeshStandardMaterial({
+      roughness: 0.82,
+      metalness: 0,
+      bumpMap: this.clayBump,
+      bumpScale: 0.02,
+    });
+    this.treePuffA = new THREE.InstancedMesh(puffGeom, foliageMat, MAX_TREES);
+    this.treePuffB = new THREE.InstancedMesh(puffGeom, foliageMat, MAX_TREES);
+    this.treePuffC = new THREE.InstancedMesh(puffGeom, foliageMat, MAX_TREES);
+    this.treePuffA.castShadow = true;
+    this.treePuffB.castShadow = true;
+    this.treePuffC.castShadow = true;
+    this.group.add(this.treeTrunks, this.treePuffA, this.treePuffB, this.treePuffC);
 
-    // Sculpted low-poly rocks on hills & riverbanks
-    const rockGeom = new THREE.DodecahedronGeometry(0.35, 0);
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.92 });
+    // Rounded clay pebbles/boulders on hills
+    const rockGeom = new THREE.IcosahedronGeometry(0.36, 1);
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0xa8a29e,
+      roughness: 0.85,
+      metalness: 0,
+      bumpMap: this.clayBump,
+      bumpScale: 0.02,
+    });
     this.rockMeshes = new THREE.InstancedMesh(rockGeom, rockMat, MAX_ROCKS);
     this.rockMeshes.castShadow = true;
     this.rockMeshes.receiveShadow = true;
     this.group.add(this.rockMeshes);
 
-    // Streetlights along roads
-    const poleGeom = new THREE.CylinderGeometry(0.03, 0.04, 0.72, 5);
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.5 });
+    // Cute clay streetlights
+    const poleGeom = new THREE.CylinderGeometry(0.04, 0.055, 0.72, 6);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
     this.lightPoles = new THREE.InstancedMesh(poleGeom, poleMat, MAX_LIGHTS);
 
-    const bulbGeom = new THREE.BoxGeometry(0.12, 0.1, 0.12);
+    const bulbGeom = new THREE.IcosahedronGeometry(0.11, 1);
     this.lightBulbMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: new THREE.Color(0xfde047),
       emissiveIntensity: 0,
-      roughness: 0.2,
+      roughness: 0.35,
     });
     this.lightBulbs = new THREE.InstancedMesh(bulbGeom, this.lightBulbMat, MAX_LIGHTS);
     this.group.add(this.lightPoles, this.lightBulbs);
 
-    // Drifting low-poly clouds
-    const cloudGeom = new THREE.BoxGeometry(1, 0.55, 1);
+    // Puffy 3-sphere clay clouds drifting gently around the outer horizon
+    const cloudGeom = new THREE.IcosahedronGeometry(1.0, 2);
     const cloudMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.95,
+      color: 0xfffbeb,
+      roughness: 0.9,
+      metalness: 0,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.85,
     });
-    this.cloudMeshes = new THREE.InstancedMesh(cloudGeom, cloudMat, MAX_CLOUDS);
-    for (let i = 0; i < MAX_CLOUDS; i++) {
+    this.cloudMeshes = new THREE.InstancedMesh(cloudGeom, cloudMat, MAX_CLOUD_PUFFS);
+    for (let i = 0; i < 12; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
       this.clouds.push({
         x: (Math.random() - 0.5) * mapSpan * 1.4,
-        y: 17 + Math.random() * 6,
-        z: (Math.random() - 0.5) * mapSpan * 1.2,
-        speed: 0.45 + Math.random() * 0.65,
-        sx: 3.5 + Math.random() * 5,
-        sz: 2.2 + Math.random() * 2.5,
+        y: 11.5 + Math.random() * 2.5,
+        z: side * (mapSpan * 0.42 + Math.random() * 12),
+        speed: 0.35 + Math.random() * 0.45,
+        scale: 0.65 + Math.random() * 0.45,
       });
     }
     this.group.add(this.cloudMeshes);
 
-    // Smoke puffs
-    const smokeGeom = new THREE.IcosahedronGeometry(0.22, 0);
+    // Soft clay smoke puffs
+    const smokeGeom = new THREE.IcosahedronGeometry(0.24, 1);
     const smokeMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 1,
+      color: 0xf8fafc,
+      roughness: 0.95,
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.65,
     });
     this.smokeMeshes = new THREE.InstancedMesh(smokeGeom, smokeMat, MAX_SMOKE);
     this.smokeMeshes.count = 0;
     this.group.add(this.smokeMeshes);
+
+    // Celebratory clay confetti spheres
+    const confettiGeom = new THREE.IcosahedronGeometry(0.16, 1);
+    const confettiMat = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0 });
+    this.confettiMeshes = new THREE.InstancedMesh(confettiGeom, confettiMat, MAX_CONFETTI);
+    this.confettiMeshes.count = 0;
+    this.group.add(this.confettiMeshes);
+  }
+
+  spawnConfetti(wx: number, wz: number, count = 24): void {
+    for (let i = 0; i < count; i++) {
+      if (this.confetti.length >= MAX_CONFETTI) break;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.5 + Math.random() * 2.8;
+      this.confetti.push({
+        x: wx + (Math.random() - 0.5) * 0.6,
+        y: 1.2 + Math.random() * 0.6,
+        z: wz + (Math.random() - 0.5) * 0.6,
+        vx: Math.cos(angle) * speed,
+        vy: 3.8 + Math.random() * 2.8,
+        vz: Math.sin(angle) * speed,
+        life: 0,
+        maxLife: 1.4 + Math.random() * 0.5,
+        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      });
+    }
   }
 
   private buildSculptedTerrain(grid: CityGrid): void {
@@ -152,12 +224,13 @@ export class EnvironmentRenderer {
     const pos = geom.attributes.position;
     const colors = new Float32Array(pos.count * 3);
 
-    const cWaterBed = new THREE.Color(0xb49a6c);
-    const cSand = new THREE.Color(0xe7d6a7);
-    const cGrassA = new THREE.Color(0x5fa12b);
-    const cGrassB = new THREE.Color(0x74b53a);
-    const cForest = new THREE.Color(0x477d21);
-    const cHill = new THREE.Color(0x6b7268);
+    // Warm storybook pastel clay terrain palette
+    const cWaterBed = new THREE.Color(0xe6c896);
+    const cSand = new THREE.Color(0xfef0c7);
+    const cGrassA = new THREE.Color(0x86d96c);
+    const cGrassB = new THREE.Color(0x9be37c);
+    const cForest = new THREE.Color(0x6bc458);
+    const cHill = new THREE.Color(0xb8b2a6);
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -166,7 +239,6 @@ export class EnvironmentRenderer {
       const gx = (wx + mapSpan / 2) / TILE_SIZE - 0.5;
       const gz = (wz + mapSpan / 2) / TILE_SIZE - 0.5;
 
-      // Sample 4 nearest tiles for smooth organic height & color blending
       const x0 = Math.max(0, Math.min(grid.size - 1, Math.floor(gx)));
       const z0 = Math.max(0, Math.min(grid.size - 1, Math.floor(gz)));
       const x1 = Math.max(0, Math.min(grid.size - 1, x0 + 1));
@@ -187,10 +259,10 @@ export class EnvironmentRenderer {
         let sh = 0.0;
         let sc = cGrassA;
         if (s.tile.terrain === 'water') {
-          sh = -0.42;
+          sh = -0.4;
           sc = cWaterBed;
         } else if (s.tile.terrain === 'hill') {
-          sh = s.tile.zone === 'none' ? 0.95 : 0.0;
+          sh = s.tile.zone === 'none' ? 0.92 : 0.0;
           sc = cHill;
         } else if (s.tile.terrain === 'forest') {
           sh = 0.04;
@@ -220,9 +292,11 @@ export class EnvironmentRenderer {
     const grassTex = this.texFactory.createGrassTexture();
     const mat = new THREE.MeshStandardMaterial({
       map: grassTex,
+      bumpMap: this.clayBump,
+      bumpScale: 0.012,
       vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.02,
+      roughness: 0.85,
+      metalness: 0.0,
     });
 
     this.terrainMesh = new THREE.Mesh(geom, mat);
@@ -239,8 +313,9 @@ export class EnvironmentRenderer {
     this.smokeSources = [];
 
     const treeColors = [
-      new THREE.Color(0x15803d),
-      new THREE.Color(0x166534),
+      new THREE.Color(0x4ade80),
+      new THREE.Color(0x34d399),
+      new THREE.Color(0x86efac),
       new THREE.Color(0x22c55e),
     ];
 
@@ -249,47 +324,60 @@ export class EnvironmentRenderer {
 
       if (tile.terrain === 'forest' && tile.zone === 'none' && treeCount + 2 <= MAX_TREES) {
         const offsets = [
-          [-0.42, -0.35, 0.9 + (tile.variant % 3) * 0.15, 0.3],
-          [0.38, 0.36, 1.05 + ((tile.variant + 1) % 3) * 0.15, 1.1],
+          [-0.42, -0.34, 0.88 + (tile.variant % 3) * 0.14],
+          [0.38, 0.36, 1.0 + ((tile.variant + 1) % 3) * 0.14],
         ];
-        for (const [ox, oz, scale, rot] of offsets) {
-          this.dummy.position.set(wx + ox, 0.21 * scale, wz + oz);
-          this.dummy.rotation.set(0, rot, 0);
+        for (const [ox, oz, scale] of offsets) {
+          this.dummy.position.set(wx + ox, 0.2 * scale, wz + oz);
+          this.dummy.rotation.set(0, 0, 0);
           this.dummy.scale.set(scale, scale, scale);
           this.dummy.updateMatrix();
           this.treeTrunks.setMatrixAt(treeCount, this.dummy.matrix);
 
-          this.dummy.position.set(wx + ox, 0.58 * scale, wz + oz);
-          this.dummy.updateMatrix();
-          this.treeCrownLow.setMatrixAt(treeCount, this.dummy.matrix);
-          this.treeCrownLow.setColorAt(treeCount, treeColors[(treeCount + tile.variant) % 3]);
+          const col = treeColors[(treeCount + tile.variant) % treeColors.length];
+          const colHi = treeColors[(treeCount + tile.variant + 1) % treeColors.length];
 
-          this.dummy.position.set(wx + ox, 0.96 * scale, wz + oz);
+          // 3 overlapping clay puffs for a soft broccoli/toy tree silhouette
+          this.dummy.position.set(wx + ox - 0.14 * scale, 0.56 * scale, wz + oz + 0.08 * scale);
+          this.dummy.scale.set(scale * 0.92, scale * 0.85, scale * 0.92);
           this.dummy.updateMatrix();
-          this.treeCrownHigh.setMatrixAt(treeCount, this.dummy.matrix);
-          this.treeCrownHigh.setColorAt(treeCount, treeColors[(treeCount + tile.variant + 1) % 3]);
+          this.treePuffA.setMatrixAt(treeCount, this.dummy.matrix);
+          this.treePuffA.setColorAt(treeCount, col);
+
+          this.dummy.position.set(wx + ox + 0.16 * scale, 0.58 * scale, wz + oz - 0.08 * scale);
+          this.dummy.scale.set(scale * 0.88, scale * 0.82, scale * 0.88);
+          this.dummy.updateMatrix();
+          this.treePuffB.setMatrixAt(treeCount, this.dummy.matrix);
+          this.treePuffB.setColorAt(treeCount, col);
+
+          this.dummy.position.set(wx + ox, 0.84 * scale, wz + oz);
+          this.dummy.scale.set(scale * 0.78, scale * 0.75, scale * 0.78);
+          this.dummy.updateMatrix();
+          this.treePuffC.setMatrixAt(treeCount, this.dummy.matrix);
+          this.treePuffC.setColorAt(treeCount, colHi);
+
           treeCount++;
         }
       }
 
       if (tile.terrain === 'hill' && rockCount < MAX_ROCKS) {
-        const scale = 0.9 + (tile.variant % 3) * 0.35;
-        this.dummy.position.set(wx + (tile.variant - 1.5) * 0.15, 0.88, wz);
-        this.dummy.rotation.set(tile.variant * 0.5, tile.variant * 1.1, 0.2);
-        this.dummy.scale.set(scale * 1.3, scale * 0.9, scale);
+        const scale = 0.9 + (tile.variant % 3) * 0.32;
+        this.dummy.position.set(wx + (tile.variant - 1.5) * 0.15, 0.86, wz);
+        this.dummy.rotation.set(tile.variant * 0.4, tile.variant * 1.1, 0.15);
+        this.dummy.scale.set(scale * 1.3, scale * 0.85, scale);
         this.dummy.updateMatrix();
         this.rockMeshes.setMatrixAt(rockCount++, this.dummy.matrix);
       }
 
       if (tile.zone === 'road' && tile.terrain !== 'water' && lightCount < MAX_LIGHTS) {
         if ((tile.x + tile.z) % 2 === 0) {
-          this.dummy.position.set(wx + 0.72, 0.36, wz + 0.72);
+          this.dummy.position.set(wx + 0.72, 0.38, wz + 0.72);
           this.dummy.rotation.set(0, 0, 0);
           this.dummy.scale.set(1, 1, 1);
           this.dummy.updateMatrix();
           this.lightPoles.setMatrixAt(lightCount, this.dummy.matrix);
 
-          this.dummy.position.set(wx + 0.72, 0.74, wz + 0.72);
+          this.dummy.position.set(wx + 0.72, 0.78, wz + 0.72);
           this.dummy.updateMatrix();
           this.lightBulbs.setMatrixAt(lightCount, this.dummy.matrix);
           lightCount++;
@@ -297,20 +385,23 @@ export class EnvironmentRenderer {
       }
 
       if (tile.zone === 'power_plant') {
-        this.smokeSources.push({ x: wx - 0.45, y: 2.25, z: wz - 0.35 });
+        this.smokeSources.push({ x: wx - 0.44, y: 2.25, z: wz - 0.34 });
       } else if (tile.zone === 'industrial' && tile.level >= 2) {
         this.smokeSources.push({ x: wx + 0.4, y: 2.2 + (tile.level - 2) * 0.4, z: wz - 0.4 });
       }
     }
 
     this.treeTrunks.count = treeCount;
-    this.treeCrownLow.count = treeCount;
-    this.treeCrownHigh.count = treeCount;
+    this.treePuffA.count = treeCount;
+    this.treePuffB.count = treeCount;
+    this.treePuffC.count = treeCount;
     this.treeTrunks.instanceMatrix.needsUpdate = true;
-    this.treeCrownLow.instanceMatrix.needsUpdate = true;
-    this.treeCrownHigh.instanceMatrix.needsUpdate = true;
-    if (this.treeCrownLow.instanceColor) this.treeCrownLow.instanceColor.needsUpdate = true;
-    if (this.treeCrownHigh.instanceColor) this.treeCrownHigh.instanceColor.needsUpdate = true;
+    this.treePuffA.instanceMatrix.needsUpdate = true;
+    this.treePuffB.instanceMatrix.needsUpdate = true;
+    this.treePuffC.instanceMatrix.needsUpdate = true;
+    if (this.treePuffA.instanceColor) this.treePuffA.instanceColor.needsUpdate = true;
+    if (this.treePuffB.instanceColor) this.treePuffB.instanceColor.needsUpdate = true;
+    if (this.treePuffC.instanceColor) this.treePuffC.instanceColor.needsUpdate = true;
 
     this.rockMeshes.count = rockCount;
     this.rockMeshes.instanceMatrix.needsUpdate = true;
@@ -326,34 +417,47 @@ export class EnvironmentRenderer {
   }
 
   update(dt: number, elapsed: number, mapSpan: number): void {
-    // Flowing river UV animation
-    this.waterTex.offset.y = elapsed * 0.04;
-    this.waterTex.offset.x = Math.sin(elapsed * 0.4) * 0.015;
+    this.waterTex.offset.y = elapsed * 0.035;
+    this.waterTex.offset.x = Math.sin(elapsed * 0.45) * 0.015;
 
+    // Puffy 3-sphere clay clouds
     const limit = mapSpan * 0.75;
+    let puffIdx = 0;
     for (let i = 0; i < this.clouds.length; i++) {
       const c = this.clouds[i];
       c.x += c.speed * dt;
       if (c.x > limit) c.x = -limit;
-      this.dummy.position.set(c.x, c.y, c.z);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.set(c.sx, 1, c.sz);
-      this.dummy.updateMatrix();
-      this.cloudMeshes.setMatrixAt(i, this.dummy.matrix);
+
+      const s = c.scale;
+      const puffs = [
+        [0, 0.25 * s, 0, 1.35 * s, 0.85 * s, 1.15 * s],
+        [-1.05 * s, 0, 0.1 * s, 1.0 * s, 0.7 * s, 0.9 * s],
+        [1.05 * s, 0, -0.1 * s, 0.95 * s, 0.68 * s, 0.9 * s],
+      ];
+      for (const [ox, oy, oz, sx, sy, sz] of puffs) {
+        if (puffIdx >= MAX_CLOUD_PUFFS) break;
+        this.dummy.position.set(c.x + ox, c.y + oy, c.z + oz);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(sx, sy, sz);
+        this.dummy.updateMatrix();
+        this.cloudMeshes.setMatrixAt(puffIdx++, this.dummy.matrix);
+      }
     }
+    this.cloudMeshes.count = puffIdx;
     this.cloudMeshes.instanceMatrix.needsUpdate = true;
 
-    if (this.smokeSources.length > 0 && this.particles.length < MAX_SMOKE && Math.random() < dt * 8) {
+    // Chimney smoke puffs
+    if (this.smokeSources.length > 0 && this.particles.length < MAX_SMOKE && Math.random() < dt * 7) {
       const src = this.smokeSources[Math.floor(Math.random() * this.smokeSources.length)];
       this.particles.push({
         x: src.x + (Math.random() - 0.5) * 0.1,
         y: src.y,
         z: src.z + (Math.random() - 0.5) * 0.1,
-        vx: 0.25 + Math.random() * 0.2,
-        vy: 0.8 + Math.random() * 0.4,
-        vz: (Math.random() - 0.5) * 0.15,
+        vx: 0.22 + Math.random() * 0.18,
+        vy: 0.75 + Math.random() * 0.35,
+        vz: (Math.random() - 0.5) * 0.14,
         life: 0,
-        maxLife: 2.4 + Math.random() * 0.8,
+        maxLife: 2.3 + Math.random() * 0.7,
       });
     }
 
@@ -368,7 +472,7 @@ export class EnvironmentRenderer {
       p.y += p.vy * dt;
       p.z += p.vz * dt;
       const t = p.life / p.maxLife;
-      const scale = 0.6 + t * 1.6;
+      const scale = 0.6 + t * 1.4;
       this.dummy.position.set(p.x, p.y, p.z);
       this.dummy.scale.set(scale, scale, scale);
       this.dummy.updateMatrix();
@@ -376,6 +480,29 @@ export class EnvironmentRenderer {
     }
     this.smokeMeshes.count = this.particles.length;
     this.smokeMeshes.instanceMatrix.needsUpdate = true;
+
+    // Celebratory clay confetti
+    for (let i = this.confetti.length - 1; i >= 0; i--) {
+      const c = this.confetti[i];
+      c.life += dt;
+      if (c.life >= c.maxLife) {
+        this.confetti.splice(i, 1);
+        continue;
+      }
+      c.vy -= 9.2 * dt;
+      c.x += c.vx * dt;
+      c.y = Math.max(0.15, c.y + c.vy * dt);
+      c.z += c.vz * dt;
+      const s = 1 - c.life / c.maxLife;
+      this.dummy.position.set(c.x, c.y, c.z);
+      this.dummy.scale.set(s, s, s);
+      this.dummy.updateMatrix();
+      this.confettiMeshes.setMatrixAt(i, this.dummy.matrix);
+      this.confettiMeshes.setColorAt(i, c.color);
+    }
+    this.confettiMeshes.count = this.confetti.length;
+    this.confettiMeshes.instanceMatrix.needsUpdate = true;
+    if (this.confettiMeshes.instanceColor) this.confettiMeshes.instanceColor.needsUpdate = true;
   }
 
   dispose(): void {
@@ -386,9 +513,8 @@ export class EnvironmentRenderer {
     this.waterMat.dispose();
     this.treeTrunks.geometry.dispose();
     (this.treeTrunks.material as THREE.Material).dispose();
-    this.treeCrownLow.geometry.dispose();
-    (this.treeCrownLow.material as THREE.Material).dispose();
-    this.treeCrownHigh.geometry.dispose();
+    this.treePuffA.geometry.dispose();
+    (this.treePuffA.material as THREE.Material).dispose();
     this.rockMeshes.geometry.dispose();
     (this.rockMeshes.material as THREE.Material).dispose();
     this.lightPoles.geometry.dispose();
@@ -399,5 +525,7 @@ export class EnvironmentRenderer {
     (this.cloudMeshes.material as THREE.Material).dispose();
     this.smokeMeshes.geometry.dispose();
     (this.smokeMeshes.material as THREE.Material).dispose();
+    this.confettiMeshes.geometry.dispose();
+    (this.confettiMeshes.material as THREE.Material).dispose();
   }
 }

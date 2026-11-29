@@ -20,15 +20,22 @@ const CONDUCTIVE_ZONES = new Set([
   'clinic',
   'school',
   'safety_station',
+  'ferris_wheel',
 ]);
 
 function getTilePowerUsage(tile: TileData): number {
   if (tile.zone === 'residential' || tile.zone === 'commercial' || tile.zone === 'industrial') {
     return tile.level === 0 ? 1 : tile.level * 3;
   }
-  if (tile.zone === 'water_tower' || tile.zone === 'clinic' || tile.zone === 'school' || tile.zone === 'safety_station') {
+  if (
+    tile.zone === 'water_tower' ||
+    tile.zone === 'clinic' ||
+    tile.zone === 'school' ||
+    tile.zone === 'safety_station'
+  ) {
     return 4;
   }
+  if (tile.zone === 'ferris_wheel') return 6;
   return 0;
 }
 
@@ -36,7 +43,13 @@ function getTileWaterUsage(tile: TileData): number {
   if (tile.zone === 'residential' || tile.zone === 'commercial' || tile.zone === 'industrial') {
     return tile.level === 0 ? 1 : tile.level * 3;
   }
-  if (tile.zone === 'park' || tile.zone === 'clinic' || tile.zone === 'school' || tile.zone === 'safety_station') {
+  if (
+    tile.zone === 'park' ||
+    tile.zone === 'clinic' ||
+    tile.zone === 'school' ||
+    tile.zone === 'safety_station' ||
+    tile.zone === 'ferris_wheel'
+  ) {
     return 2;
   }
   return 0;
@@ -58,11 +71,12 @@ export function recomputeNetworks(grid: CityGrid): NetworkSummary {
     tile.watered = false;
     tile.roadAccess = tile.zone === 'road';
     tile.pollution = 0;
-    tile.desirability = 48;
+    tile.desirability = 50;
     tile.serviceScore = 0;
     tile.hasClinic = false;
     tile.hasSchool = false;
     tile.hasSafety = false;
+    tile.hasFerris = false;
 
     if (!tile.roadAccess && tile.zone !== 'none') {
       const neighbors = grid.getNeighbors(tile.x, tile.z);
@@ -94,7 +108,6 @@ export function recomputeNetworks(grid: CityGrid): NetworkSummary {
     }
   }
 
-  // BFS for Power
   let pHead = 0;
   let remainingPower = powerSupply;
   while (pHead < powerQueue.length) {
@@ -122,7 +135,6 @@ export function recomputeNetworks(grid: CityGrid): NetworkSummary {
     }
   }
 
-  // BFS for Water
   let wHead = 0;
   let remainingWater = waterSupply;
   while (wHead < waterQueue.length) {
@@ -150,7 +162,6 @@ export function recomputeNetworks(grid: CityGrid): NetworkSummary {
     }
   }
 
-  // Radial Pollution, Parks, and City Services
   for (const src of grid.tiles) {
     if (src.zone === 'industrial' && src.level > 0) {
       const radius = 4;
@@ -163,40 +174,40 @@ export function recomputeNetworks(grid: CityGrid): NetworkSummary {
       const radius = 3;
       applyRadialEffect(grid, src.x, src.z, radius, (t, dist) => {
         const falloff = Math.max(0, 1 - dist / (radius + 1));
-        t.pollution = Math.min(100, t.pollution + Math.round(30 * falloff));
+        t.pollution = Math.min(100, t.pollution + Math.round(28 * falloff));
       });
     } else if (src.zone === 'park') {
       const radius = 4;
       applyRadialEffect(grid, src.x, src.z, radius, (t, dist) => {
         const falloff = Math.max(0, 1 - dist / (radius + 1));
-        t.desirability = Math.min(100, t.desirability + Math.round(25 * falloff));
-        t.pollution = Math.max(0, t.pollution - Math.round(14 * falloff));
+        t.desirability = Math.min(100, t.desirability + Math.round(26 * falloff));
+        t.pollution = Math.max(0, t.pollution - Math.round(16 * falloff));
+      });
+    } else if (src.zone === 'ferris_wheel' && src.powered) {
+      const radius = 8;
+      applyRadialEffect(grid, src.x, src.z, radius, (t, dist) => {
+        const falloff = Math.max(0, 1 - dist / (radius + 1));
+        t.hasFerris = true;
+        t.desirability = Math.min(100, t.desirability + Math.round(32 * falloff));
       });
     } else if (src.zone === 'clinic' && src.powered && src.watered) {
-      const radius = 6;
-      applyRadialEffect(grid, src.x, src.z, radius, (t) => {
+      applyRadialEffect(grid, src.x, src.z, 6, (t) => {
         t.hasClinic = true;
       });
     } else if (src.zone === 'school' && src.powered && src.watered) {
-      const radius = 6;
-      applyRadialEffect(grid, src.x, src.z, radius, (t) => {
+      applyRadialEffect(grid, src.x, src.z, 6, (t) => {
         t.hasSchool = true;
       });
     } else if (src.zone === 'safety_station' && src.powered && src.watered) {
-      const radius = 7;
-      applyRadialEffect(grid, src.x, src.z, radius, (t) => {
+      applyRadialEffect(grid, src.x, src.z, 7, (t) => {
         t.hasSafety = true;
       });
     }
   }
 
   for (const tile of grid.tiles) {
-    if (tile.terrain === 'forest') {
-      tile.desirability = Math.min(100, tile.desirability + 8);
-    }
-    if (tile.waterfront) {
-      tile.desirability = Math.min(100, tile.desirability + 15);
-    }
+    if (tile.terrain === 'forest') tile.desirability = Math.min(100, tile.desirability + 8);
+    if (tile.waterfront) tile.desirability = Math.min(100, tile.desirability + 15);
     if (tile.roadAccess) tile.desirability = Math.min(100, tile.desirability + 8);
     if (tile.powered) tile.desirability = Math.min(100, tile.desirability + 5);
     if (tile.watered) tile.desirability = Math.min(100, tile.desirability + 5);
@@ -208,7 +219,7 @@ export function recomputeNetworks(grid: CityGrid): NetworkSummary {
     tile.serviceScore = svc;
 
     tile.desirability = Math.min(100, tile.desirability + Math.round(svc * 0.22));
-    tile.desirability = Math.max(0, Math.min(100, tile.desirability - Math.round(tile.pollution * 0.75)));
+    tile.desirability = Math.max(0, Math.min(100, tile.desirability - Math.round(tile.pollution * 0.7)));
   }
 
   return {

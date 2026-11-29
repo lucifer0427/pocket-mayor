@@ -28,6 +28,7 @@ export class CityGrid {
           hasClinic: false,
           hasSchool: false,
           hasSafety: false,
+          hasFerris: false,
           waterfront: false,
           population: 0,
           variant: (x * 7 + z * 13) % 4,
@@ -132,7 +133,8 @@ export class CityGrid {
       zone === 'park' ||
       zone === 'clinic' ||
       zone === 'school' ||
-      zone === 'safety_station'
+      zone === 'safety_station' ||
+      zone === 'ferris_wheel'
     ) {
       tile.level = 1;
       tile.population = 0;
