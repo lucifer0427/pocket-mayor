@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230284c7'/%3E%3Cpath d='M16 48V24l10-6v30H16zm14 0V14l10 6v28H30zm14 0V28l6-4v24h-6z' fill='%23f8fafc'/%3E%3C/svg%3E" />
+    <title>Pocket Mayor — 3D 模擬市長</title>
+    <meta name="description" content="使用 Three.js 打造的瀏覽器 3D 模擬市長城市建設遊戲，支援道路拼接、電力水源網格、RCI 經濟模擬與本地存檔。" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport" aria-label="3D 城市畫布"></div>
+
+      <header class="hud-top" aria-label="城市狀態列">
+        <div class="brand-block">
+          <h1 class="brand-title">Pocket Mayor</h1>
+          <span id="hud-date" class="date-chip">2026 年 1 月 1 日</span>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="metric-item">
+            <span class="metric-label">城市資金</span>
+            <strong id="hud-funds" class="metric-value">$2,500</strong>
+            <span id="hud-net" class="metric-sub">+$0/月</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">總人口 / 就業</span>
+            <strong id="hud-pop" class="metric-value">0</strong>
+            <span id="hud-jobs" class="metric-sub">0 工作</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">電力 ⚡</span>
+            <strong id="hud-power" class="metric-value">0 / 0</strong>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">水源 💧</span>
+            <strong id="hud-water" class="metric-value">0 / 0</strong>
+          </div>
+          <div class="rci-box" title="住宅 (R) / 商業 (C) / 工業 (I) 需求">
+            <div class="rci-col">
+              <div class="rci-track"><div id="rci-r" class="rci-fill rci-r"></div></div>
+              <span>R</span>
+            </div>
+            <div class="rci-col">
+              <div class="rci-track"><div id="rci-c" class="rci-fill rci-c"></div></div>
+              <span>C</span>
+            </div>
+            <div class="rci-col">
+              <div class="rci-track"><div id="rci-i" class="rci-fill rci-i"></div></div>
+              <span>I</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-strip">
+          <div class="segmented" role="group" aria-label="模擬速度">
+            <button type="button" data-speed="0" class="seg-btn" title="暫停 (Space)">⏸</button>
+            <button type="button" data-speed="1" class="seg-btn active" title="正常速度">1x</button>
+            <button type="button" data-speed="2" class="seg-btn" title="快速">2x</button>
+            <button type="button" data-speed="3" class="seg-btn" title="極速">3x</button>
+          </div>
+
+          <div class="segmented" role="group" aria-label="資訊圖層">
+            <button type="button" data-overlay="normal" class="seg-btn active">標準</button>
+            <button type="button" data-overlay="power" class="seg-btn">電力</button>
+            <button type="button" data-overlay="water" class="seg-btn">水源</button>
+            <button type="button" data-overlay="desirability" class="seg-btn">宜居</button>
+          </div>
+
+          <div class="icon-actions">
+            <button type="button" id="btn-mute" class="action-btn" title="音效開關">🔊</button>
+            <button type="button" id="btn-reset-cam" class="action-btn" title="重設視角 (R)">🎯</button>
+            <button type="button" id="btn-export" class="action-btn" title="匯出存檔">匯出</button>
+            <label class="action-btn file-btn" title="匯入存檔">
+              匯入
+              <input type="file" id="input-import" accept="application/json" hidden />
+            </label>
+            <button type="button" id="btn-new-city" class="action-btn danger" title="開新城市">重置</button>
+          </div>
+        </div>
+      </header>
+
+      <aside id="inspector-panel" class="inspector-panel hidden" aria-label="地塊資訊">
+        <div class="inspector-header">
+          <h2 id="inspector-title">地塊資訊</h2>
+          <button type="button" id="inspector-close" class="close-btn" aria-label="關閉">✕</button>
+        </div>
+        <div id="inspector-body" class="inspector-body"></div>
+      </aside>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <nav class="hud-bottom" aria-label="建造工具列">
+        <div id="toolbar" class="toolbar"></div>
+        <div class="hint-line">
+          <span>左鍵拖曳：建造／鋪路</span>
+          <span>右鍵拖曳：旋轉視角</span>
+          <span>滾輪：縮放</span>
+          <span>WASD：移動鏡頭</span>
+        </div>
+      </nav>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
