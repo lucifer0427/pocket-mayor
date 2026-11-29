@@ -226,7 +226,7 @@ body,
 
 .advisor-bar {
   position: fixed;
-  top: 78px;
+  top: 108px;
   left: 12px;
   z-index: 9;
   display: inline-flex;
@@ -262,7 +262,7 @@ body,
 
 .side-panel {
   position: fixed;
-  top: 118px;
+  top: 148px;
   left: 12px;
   width: 268px;
   z-index: 10;

@@ -92,4 +92,47 @@ describe('Simulation Strategy & Economy', () => {
     expect(sim2.stats.debt).toBe(1100);
     expect(sim2.grid.getTile(4, 4)!.powered).toBe(true);
   });
+
+  it('charges extra fee for clearing forest and prevents duplicate milestone bonuses on load', () => {
+    const sim = new Simulation(5, 12);
+    sim.grid.setTerrain(2, 2, 'forest');
+    const before = sim.stats.funds;
+    const res = sim.placeTool(2, 2, 'road');
+    expect(res.changed).toBe(true);
+    expect(res.cost).toBe(20); // 15 + 5 clearing fee
+    expect(sim.stats.funds).toBe(before - 20);
+
+    // Simulate loaded high-pop city (Lv.3 residential = 70 pop >= 60 milestone)
+    sim.grid.setTerrain(3, 3, 'grass');
+    sim.placeTool(3, 3, 'residential');
+    sim.grid.getTile(3, 3)!.level = 3;
+    sim.recalculate();
+    const saved = serializeSimulation(sim);
+    const loaded = new Simulation(5, 12);
+    deserializeSimulation(loaded, saved);
+    expect(loaded.stats.cityTier).toBe('繁榮小鎮');
+    const fundsBeforeStep = loaded.stats.funds;
+    loaded.stepDay();
+    loaded.stepDay();
+    expect(loaded.stats.funds).toBe(fundsBeforeStep);
+  });
+
+  it('triggers onCrisis after 3 consecutive months of low approval and deep debt', () => {
+    const sim = new Simulation(9, 10);
+    let crisisFired = false;
+    sim.onCrisis = () => {
+      crisisFired = true;
+    };
+    sim.grid.setTerrain(2, 2, 'grass');
+    sim.placeTool(2, 2, 'residential');
+    sim.grid.getTile(2, 2)!.level = 1; // unpowered & unwatered -> very low happiness
+    sim.setTaxRate(15);
+    sim.stats.funds = -800;
+
+    for (let i = 0; i < 95; i++) {
+      sim.stepDay();
+    }
+    expect(crisisFired).toBe(true);
+    expect(sim.speed).toBe(0);
+  });
 });

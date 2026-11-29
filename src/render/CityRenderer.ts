@@ -153,16 +153,16 @@ export class CityRenderer {
   private setupGround(): void {
     const mapSpan = GRID_SIZE * TILE_SIZE;
     const apronGeom = new THREE.BoxGeometry(mapSpan + 16, 1.6, mapSpan + 16);
-    const apronMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.95 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.95 });
     const apron = new THREE.Mesh(apronGeom, apronMat);
-    apron.position.y = -1.04;
+    apron.position.y = -1.1;
     apron.receiveShadow = true;
     this.scene.add(apron);
 
-    const gridHelper = new THREE.GridHelper(mapSpan, GRID_SIZE, 0x3f6212, 0x3f6212);
-    gridHelper.position.y = 0.012;
+    const gridHelper = new THREE.GridHelper(mapSpan, GRID_SIZE, 0x1e293b, 0x1e293b);
+    gridHelper.position.y = 0.025;
     (gridHelper.material as THREE.Material).transparent = true;
-    (gridHelper.material as THREE.Material).opacity = 0.2;
+    (gridHelper.material as THREE.Material).opacity = 0.08;
     this.scene.add(gridHelper);
   }
 
@@ -213,6 +213,7 @@ export class CityRenderer {
 
       const prev = this.tileMeshes.get(idx);
       if (prev) {
+        this.popAnimations.delete(prev);
         this.tileRoot.remove(prev);
         this.tileMeshes.delete(idx);
       }
@@ -382,6 +383,52 @@ export class CityRenderer {
       },
       { passive: false },
     );
+
+    let lastPinchDist = 0;
+    let lastTouchCenter: { x: number; y: number } | null = null;
+
+    dom.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length === 2) {
+          this.isPainting = false;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          lastPinchDist = Math.hypot(dx, dy);
+          lastTouchCenter = {
+            x: (e.touches[0].clientX + e.touches[1].clientX) / 2,
+            y: (e.touches[0].clientY + e.touches[1].clientY) / 2,
+          };
+        }
+      },
+      { passive: true },
+    );
+
+    dom.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.touches.length === 2 && lastTouchCenter) {
+          e.preventDefault();
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          const center = {
+            x: (e.touches[0].clientX + e.touches[1].clientX) / 2,
+            y: (e.touches[0].clientY + e.touches[1].clientY) / 2,
+          };
+          this.cameraRig.zoomByDelta((lastPinchDist - dist) * 2.5);
+          this.cameraRig.panByScreenDelta(center.x - lastTouchCenter.x, center.y - lastTouchCenter.y);
+          lastPinchDist = dist;
+          lastTouchCenter = center;
+        }
+      },
+      { passive: false },
+    );
+
+    dom.addEventListener('touchend', () => {
+      lastPinchDist = 0;
+      lastTouchCenter = null;
+    });
 
     window.addEventListener('resize', this.handleResize);
   }

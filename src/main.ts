@@ -20,6 +20,9 @@ function bootstrap(): void {
   const sim = new Simulation(Date.now() & 0xffff);
   const sound = new SoundFX();
   const loaded = loadFromLocalStorage(sim);
+  if (!loaded) {
+    sim.seedStarterTown();
+  }
 
   let renderer: CityRenderer;
   try {
@@ -105,6 +108,7 @@ function bootstrap(): void {
     onNewCity: () => {
       clearLocalStorageSave();
       sim.reset(Date.now() & 0xffff);
+      sim.seedStarterTown();
       hud.showInspector(null);
       hud.showToast('已重置為全新地形城市');
     },

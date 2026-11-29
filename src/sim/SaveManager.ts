@@ -38,6 +38,7 @@ export function deserializeSimulation(sim: Simulation, payload: SavePayload): bo
   sim.grid.recomputeWaterfront();
   sim.stats = { ...Simulation.createInitialStats(), ...payload.stats };
   sim.recalculate();
+  sim.syncMilestonesFromPopulation();
   sim.onChange?.();
   return true;
 }

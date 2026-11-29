@@ -233,6 +233,48 @@ export class Simulation {
     this.stats.nextMilestonePop = next ? next.pop : 1000;
   }
 
+  syncMilestonesFromPopulation(): void {
+    this.unlockedMilestones.clear();
+    let tier = '新興村落';
+    for (const m of MILESTONES) {
+      if (this.stats.population >= m.pop) {
+        this.unlockedMilestones.add(m.pop);
+        tier = m.tier;
+      }
+    }
+    this.stats.cityTier = tier;
+    const next = MILESTONES.find((m) => m.pop > this.stats.population);
+    this.stats.nextMilestonePop = next ? next.pop : 1000;
+  }
+
+  seedStarterTown(): void {
+    const cx = Math.floor(this.grid.size / 2) - 4;
+    const cz = Math.floor(this.grid.size / 2);
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const t = this.grid.getTile(cx + dx, cz + dz);
+        if (t && t.terrain !== 'water') t.terrain = 'grass';
+      }
+    }
+    for (let dx = -2; dx <= 2; dx++) {
+      this.grid.setZone(cx + dx, cz, 'road');
+    }
+    for (let dz = -2; dz <= 2; dz++) {
+      this.grid.setZone(cx, cz + dz, 'road');
+    }
+    this.grid.setZone(cx - 2, cz - 1, 'solar_plant');
+    this.grid.setZone(cx + 2, cz - 1, 'water_tower');
+    this.grid.setZone(cx - 1, cz - 1, 'park');
+    this.grid.setZone(cx + 1, cz - 1, 'commercial');
+    this.grid.setZone(cx - 1, cz + 1, 'residential');
+    this.grid.setZone(cx + 1, cz + 1, 'residential');
+    this.grid.getTile(cx + 1, cz - 1)!.level = 1;
+    this.grid.getTile(cx - 1, cz + 1)!.level = 1;
+    this.grid.getTile(cx + 1, cz + 1)!.level = 1;
+    this.recalculate();
+    this.syncMilestonesFromPopulation();
+  }
+
   private evaluateGrowth(): void {
     for (const tile of this.grid.tiles) {
       if (

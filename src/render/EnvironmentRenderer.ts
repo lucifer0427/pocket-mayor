@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CityGrid } from '../sim/CityGrid';
 import { GRID_SIZE, TILE_SIZE } from '../sim/types';
+import { TextureFactory } from './TextureFactory';
 
 interface SmokeParticle {
   x: number;
@@ -13,20 +14,26 @@ interface SmokeParticle {
   maxLife: number;
 }
 
-const MAX_TREES = 450;
-const MAX_HILLS = 200;
-const MAX_LIGHTS = 250;
-const MAX_CLOUDS = 14;
+const MAX_TREES = 550;
+const MAX_ROCKS = 180;
+const MAX_LIGHTS = 260;
+const MAX_CLOUDS = 16;
 const MAX_SMOKE = 90;
 
 export class EnvironmentRenderer {
   readonly group = new THREE.Group();
+  private readonly texFactory = new TextureFactory();
 
+  private terrainMesh: THREE.Mesh | null = null;
   private readonly waterMesh: THREE.Mesh;
   private readonly waterMat: THREE.MeshStandardMaterial;
+  private readonly waterTex: THREE.CanvasTexture;
+
   private readonly treeTrunks: THREE.InstancedMesh;
-  private readonly treeCrowns: THREE.InstancedMesh;
-  private readonly hillMeshes: THREE.InstancedMesh;
+  private readonly treeCrownLow: THREE.InstancedMesh;
+  private readonly treeCrownHigh: THREE.InstancedMesh;
+  private readonly rockMeshes: THREE.InstancedMesh;
+
   private readonly lightPoles: THREE.InstancedMesh;
   private readonly lightBulbs: THREE.InstancedMesh;
   private readonly lightBulbMat: THREE.MeshStandardMaterial;
@@ -41,14 +48,16 @@ export class EnvironmentRenderer {
   constructor(size = GRID_SIZE) {
     const mapSpan = size * TILE_SIZE;
 
-    // Animated River / Water layer slightly below grass plane
-    const waterGeom = new THREE.PlaneGeometry(mapSpan + 12, mapSpan + 12, 32, 32);
+    // Flowing water plane with procedural ripple texture
+    this.waterTex = this.texFactory.createWaterTexture();
+    const waterGeom = new THREE.PlaneGeometry(mapSpan + 14, mapSpan + 14);
     this.waterMat = new THREE.MeshStandardMaterial({
-      color: 0x0ea5e9,
-      roughness: 0.16,
-      metalness: 0.35,
+      map: this.waterTex,
+      color: 0x38bdf8,
+      roughness: 0.14,
+      metalness: 0.3,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.84,
     });
     this.waterMesh = new THREE.Mesh(waterGeom, this.waterMat);
     this.waterMesh.rotation.x = -Math.PI / 2;
@@ -56,32 +65,35 @@ export class EnvironmentRenderer {
     this.waterMesh.receiveShadow = true;
     this.group.add(this.waterMesh);
 
-    // Grass tile InstancedMesh (non-water tiles sit on top of water plane)
-    const trunkGeom = new THREE.CylinderGeometry(0.08, 0.11, 0.45, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+    // Multi-tiered stylized pine trees
+    const trunkGeom = new THREE.CylinderGeometry(0.07, 0.11, 0.42, 6);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.92 });
     this.treeTrunks = new THREE.InstancedMesh(trunkGeom, trunkMat, MAX_TREES);
     this.treeTrunks.castShadow = true;
 
-    const crownGeom = new THREE.ConeGeometry(0.42, 0.95, 7);
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
-    this.treeCrowns = new THREE.InstancedMesh(crownGeom, crownMat, MAX_TREES);
-    this.treeCrowns.castShadow = true;
-    this.group.add(this.treeTrunks, this.treeCrowns);
+    const lowGeom = new THREE.ConeGeometry(0.46, 0.72, 7);
+    const highGeom = new THREE.ConeGeometry(0.32, 0.62, 7);
+    const foliageMat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
+    this.treeCrownLow = new THREE.InstancedMesh(lowGeom, foliageMat, MAX_TREES);
+    this.treeCrownHigh = new THREE.InstancedMesh(highGeom, foliageMat, MAX_TREES);
+    this.treeCrownLow.castShadow = true;
+    this.treeCrownHigh.castShadow = true;
+    this.group.add(this.treeTrunks, this.treeCrownLow, this.treeCrownHigh);
 
-    // Hill plateaus
-    const hillGeom = new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.75, TILE_SIZE * 0.96);
-    const hillMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.92 });
-    this.hillMeshes = new THREE.InstancedMesh(hillGeom, hillMat, MAX_HILLS);
-    this.hillMeshes.castShadow = true;
-    this.hillMeshes.receiveShadow = true;
-    this.group.add(this.hillMeshes);
+    // Sculpted low-poly rocks on hills & riverbanks
+    const rockGeom = new THREE.DodecahedronGeometry(0.35, 0);
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.92 });
+    this.rockMeshes = new THREE.InstancedMesh(rockGeom, rockMat, MAX_ROCKS);
+    this.rockMeshes.castShadow = true;
+    this.rockMeshes.receiveShadow = true;
+    this.group.add(this.rockMeshes);
 
     // Streetlights along roads
-    const poleGeom = new THREE.CylinderGeometry(0.03, 0.04, 0.68, 5);
+    const poleGeom = new THREE.CylinderGeometry(0.03, 0.04, 0.72, 5);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.5 });
     this.lightPoles = new THREE.InstancedMesh(poleGeom, poleMat, MAX_LIGHTS);
 
-    const bulbGeom = new THREE.BoxGeometry(0.11, 0.09, 0.11);
+    const bulbGeom = new THREE.BoxGeometry(0.12, 0.1, 0.12);
     this.lightBulbMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: new THREE.Color(0xfde047),
@@ -92,21 +104,21 @@ export class EnvironmentRenderer {
     this.group.add(this.lightPoles, this.lightBulbs);
 
     // Drifting low-poly clouds
-    const cloudGeom = new THREE.BoxGeometry(1, 0.6, 1);
+    const cloudGeom = new THREE.BoxGeometry(1, 0.55, 1);
     const cloudMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       roughness: 0.95,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.82,
     });
     this.cloudMeshes = new THREE.InstancedMesh(cloudGeom, cloudMat, MAX_CLOUDS);
     for (let i = 0; i < MAX_CLOUDS; i++) {
       this.clouds.push({
         x: (Math.random() - 0.5) * mapSpan * 1.4,
-        y: 16 + Math.random() * 5,
+        y: 17 + Math.random() * 6,
         z: (Math.random() - 0.5) * mapSpan * 1.2,
-        speed: 0.5 + Math.random() * 0.7,
-        sx: 3.5 + Math.random() * 4.5,
+        speed: 0.45 + Math.random() * 0.65,
+        sx: 3.5 + Math.random() * 5,
         sz: 2.2 + Math.random() * 2.5,
       });
     }
@@ -118,88 +130,166 @@ export class EnvironmentRenderer {
       color: 0xe2e8f0,
       roughness: 1,
       transparent: true,
-      opacity: 0.6,
+      opacity: 0.58,
     });
     this.smokeMeshes = new THREE.InstancedMesh(smokeGeom, smokeMat, MAX_SMOKE);
     this.smokeMeshes.count = 0;
     this.group.add(this.smokeMeshes);
   }
 
-  private grassMesh: THREE.InstancedMesh | null = null;
-
-  syncTerrainAndProps(grid: CityGrid): void {
-    // Build grass/sand tile floor only on non-water tiles so water shows through!
-    if (!this.grassMesh) {
-      const tileGeom = new THREE.BoxGeometry(TILE_SIZE, 0.24, TILE_SIZE);
-      const tileMat = new THREE.MeshStandardMaterial({ roughness: 0.92 });
-      this.grassMesh = new THREE.InstancedMesh(tileGeom, tileMat, grid.tiles.length);
-      this.grassMesh.receiveShadow = true;
-      this.group.add(this.grassMesh);
+  private buildSculptedTerrain(grid: CityGrid): void {
+    if (this.terrainMesh) {
+      this.group.remove(this.terrainMesh);
+      this.terrainMesh.geometry.dispose();
+      (this.terrainMesh.material as THREE.Material).dispose();
     }
 
-    let grassCount = 0;
+    const mapSpan = grid.size * TILE_SIZE;
+    const segs = grid.size * 2;
+    const geom = new THREE.PlaneGeometry(mapSpan, mapSpan, segs, segs);
+    geom.rotateX(-Math.PI / 2);
+
+    const pos = geom.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+
+    const cWaterBed = new THREE.Color(0xb49a6c);
+    const cSand = new THREE.Color(0xe7d6a7);
+    const cGrassA = new THREE.Color(0x5fa12b);
+    const cGrassB = new THREE.Color(0x74b53a);
+    const cForest = new THREE.Color(0x477d21);
+    const cHill = new THREE.Color(0x6b7268);
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i);
+      const wz = pos.getZ(i);
+      const gx = (wx + mapSpan / 2) / TILE_SIZE - 0.5;
+      const gz = (wz + mapSpan / 2) / TILE_SIZE - 0.5;
+
+      // Sample 4 nearest tiles for smooth organic height & color blending
+      const x0 = Math.max(0, Math.min(grid.size - 1, Math.floor(gx)));
+      const z0 = Math.max(0, Math.min(grid.size - 1, Math.floor(gz)));
+      const x1 = Math.max(0, Math.min(grid.size - 1, x0 + 1));
+      const z1 = Math.max(0, Math.min(grid.size - 1, z0 + 1));
+      const tx = Math.max(0, Math.min(1, gx - x0));
+      const tz = Math.max(0, Math.min(1, gz - z0));
+
+      const samples = [
+        { tile: grid.getTile(x0, z0)!, w: (1 - tx) * (1 - tz) },
+        { tile: grid.getTile(x1, z0)!, w: tx * (1 - tz) },
+        { tile: grid.getTile(x0, z1)!, w: (1 - tx) * tz },
+        { tile: grid.getTile(x1, z1)!, w: tx * tz },
+      ];
+
+      let h = 0;
+      tmp.setRGB(0, 0, 0);
+      for (const s of samples) {
+        let sh = 0.0;
+        let sc = cGrassA;
+        if (s.tile.terrain === 'water') {
+          sh = -0.42;
+          sc = cWaterBed;
+        } else if (s.tile.terrain === 'hill') {
+          sh = s.tile.zone === 'none' ? 0.95 : 0.0;
+          sc = cHill;
+        } else if (s.tile.terrain === 'forest') {
+          sh = 0.04;
+          sc = cForest;
+        } else if (s.tile.waterfront) {
+          sh = -0.02;
+          sc = s.tile.zone === 'none' ? cSand : cGrassA;
+        } else {
+          sh = ((s.tile.x * 13 + s.tile.z * 7) % 3) * 0.015;
+          sc = (s.tile.x + s.tile.z) % 2 === 0 ? cGrassA : cGrassB;
+        }
+        h += sh * s.w;
+        tmp.r += sc.r * s.w;
+        tmp.g += sc.g * s.w;
+        tmp.b += sc.b * s.w;
+      }
+
+      pos.setY(i, h);
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
+    }
+
+    geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geom.computeVertexNormals();
+
+    const grassTex = this.texFactory.createGrassTexture();
+    const mat = new THREE.MeshStandardMaterial({
+      map: grassTex,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+
+    this.terrainMesh = new THREE.Mesh(geom, mat);
+    this.terrainMesh.receiveShadow = true;
+    this.group.add(this.terrainMesh);
+  }
+
+  syncTerrainAndProps(grid: CityGrid): void {
+    this.buildSculptedTerrain(grid);
+
     let treeCount = 0;
-    let hillCount = 0;
+    let rockCount = 0;
     let lightCount = 0;
     this.smokeSources = [];
 
-    const landColor = new THREE.Color(0x65a30d);
-    const bankColor = new THREE.Color(0xd9f99d);
-    const forestFloor = new THREE.Color(0x4d7c0f);
+    const treeColors = [
+      new THREE.Color(0x15803d),
+      new THREE.Color(0x166534),
+      new THREE.Color(0x22c55e),
+    ];
 
     for (const tile of grid.tiles) {
       const { wx, wz } = CityGrid.gridToWorld(tile.x, tile.z, grid.size);
 
-      if (tile.terrain !== 'water') {
-        this.dummy.position.set(wx, -0.12, wz);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(1, 1, 1);
-        this.dummy.updateMatrix();
-        this.grassMesh.setMatrixAt(grassCount, this.dummy.matrix);
-        const col =
-          tile.terrain === 'forest'
-            ? forestFloor
-            : tile.waterfront
-              ? bankColor
-              : landColor;
-        this.grassMesh.setColorAt(grassCount, col);
-        grassCount++;
-      }
-
       if (tile.terrain === 'forest' && tile.zone === 'none' && treeCount + 2 <= MAX_TREES) {
         const offsets = [
-          [-0.38, -0.32, 0.95],
-          [0.36, 0.34, 1.15],
+          [-0.42, -0.35, 0.9 + (tile.variant % 3) * 0.15, 0.3],
+          [0.38, 0.36, 1.05 + ((tile.variant + 1) % 3) * 0.15, 1.1],
         ];
-        for (const [ox, oz, scale] of offsets) {
-          this.dummy.position.set(wx + ox, 0.22 * scale, wz + oz);
+        for (const [ox, oz, scale, rot] of offsets) {
+          this.dummy.position.set(wx + ox, 0.21 * scale, wz + oz);
+          this.dummy.rotation.set(0, rot, 0);
           this.dummy.scale.set(scale, scale, scale);
           this.dummy.updateMatrix();
           this.treeTrunks.setMatrixAt(treeCount, this.dummy.matrix);
 
-          this.dummy.position.set(wx + ox, 0.72 * scale, wz + oz);
+          this.dummy.position.set(wx + ox, 0.58 * scale, wz + oz);
           this.dummy.updateMatrix();
-          this.treeCrowns.setMatrixAt(treeCount, this.dummy.matrix);
+          this.treeCrownLow.setMatrixAt(treeCount, this.dummy.matrix);
+          this.treeCrownLow.setColorAt(treeCount, treeColors[(treeCount + tile.variant) % 3]);
+
+          this.dummy.position.set(wx + ox, 0.96 * scale, wz + oz);
+          this.dummy.updateMatrix();
+          this.treeCrownHigh.setMatrixAt(treeCount, this.dummy.matrix);
+          this.treeCrownHigh.setColorAt(treeCount, treeColors[(treeCount + tile.variant + 1) % 3]);
           treeCount++;
         }
       }
 
-      if (tile.terrain === 'hill' && hillCount < MAX_HILLS) {
-        const hScale = 0.8 + (tile.variant % 3) * 0.35;
-        this.dummy.position.set(wx, 0.35 * hScale, wz);
-        this.dummy.scale.set(1, hScale, 1);
+      if (tile.terrain === 'hill' && rockCount < MAX_ROCKS) {
+        const scale = 0.9 + (tile.variant % 3) * 0.35;
+        this.dummy.position.set(wx + (tile.variant - 1.5) * 0.15, 0.88, wz);
+        this.dummy.rotation.set(tile.variant * 0.5, tile.variant * 1.1, 0.2);
+        this.dummy.scale.set(scale * 1.3, scale * 0.9, scale);
         this.dummy.updateMatrix();
-        this.hillMeshes.setMatrixAt(hillCount++, this.dummy.matrix);
+        this.rockMeshes.setMatrixAt(rockCount++, this.dummy.matrix);
       }
 
       if (tile.zone === 'road' && tile.terrain !== 'water' && lightCount < MAX_LIGHTS) {
         if ((tile.x + tile.z) % 2 === 0) {
           this.dummy.position.set(wx + 0.72, 0.36, wz + 0.72);
+          this.dummy.rotation.set(0, 0, 0);
           this.dummy.scale.set(1, 1, 1);
           this.dummy.updateMatrix();
           this.lightPoles.setMatrixAt(lightCount, this.dummy.matrix);
 
-          this.dummy.position.set(wx + 0.72, 0.72, wz + 0.72);
+          this.dummy.position.set(wx + 0.72, 0.74, wz + 0.72);
           this.dummy.updateMatrix();
           this.lightBulbs.setMatrixAt(lightCount, this.dummy.matrix);
           lightCount++;
@@ -213,17 +303,17 @@ export class EnvironmentRenderer {
       }
     }
 
-    this.grassMesh.count = grassCount;
-    this.grassMesh.instanceMatrix.needsUpdate = true;
-    if (this.grassMesh.instanceColor) this.grassMesh.instanceColor.needsUpdate = true;
-
     this.treeTrunks.count = treeCount;
-    this.treeCrowns.count = treeCount;
+    this.treeCrownLow.count = treeCount;
+    this.treeCrownHigh.count = treeCount;
     this.treeTrunks.instanceMatrix.needsUpdate = true;
-    this.treeCrowns.instanceMatrix.needsUpdate = true;
+    this.treeCrownLow.instanceMatrix.needsUpdate = true;
+    this.treeCrownHigh.instanceMatrix.needsUpdate = true;
+    if (this.treeCrownLow.instanceColor) this.treeCrownLow.instanceColor.needsUpdate = true;
+    if (this.treeCrownHigh.instanceColor) this.treeCrownHigh.instanceColor.needsUpdate = true;
 
-    this.hillMeshes.count = hillCount;
-    this.hillMeshes.instanceMatrix.needsUpdate = true;
+    this.rockMeshes.count = rockCount;
+    this.rockMeshes.instanceMatrix.needsUpdate = true;
 
     this.lightPoles.count = lightCount;
     this.lightBulbs.count = lightCount;
@@ -236,10 +326,10 @@ export class EnvironmentRenderer {
   }
 
   update(dt: number, elapsed: number, mapSpan: number): void {
-    // Subtle river shimmer
-    this.waterMat.roughness = 0.14 + Math.sin(elapsed * 1.6) * 0.04;
+    // Flowing river UV animation
+    this.waterTex.offset.y = elapsed * 0.04;
+    this.waterTex.offset.x = Math.sin(elapsed * 0.4) * 0.015;
 
-    // Drifting clouds
     const limit = mapSpan * 0.75;
     for (let i = 0; i < this.clouds.length; i++) {
       const c = this.clouds[i];
@@ -253,7 +343,6 @@ export class EnvironmentRenderer {
     }
     this.cloudMeshes.instanceMatrix.needsUpdate = true;
 
-    // Spawn & update chimney smoke puffs
     if (this.smokeSources.length > 0 && this.particles.length < MAX_SMOKE && Math.random() < dt * 8) {
       const src = this.smokeSources[Math.floor(Math.random() * this.smokeSources.length)];
       this.particles.push({
@@ -290,16 +379,18 @@ export class EnvironmentRenderer {
   }
 
   dispose(): void {
+    this.texFactory.dispose();
+    this.terrainMesh?.geometry.dispose();
+    (this.terrainMesh?.material as THREE.Material | undefined)?.dispose();
     this.waterMesh.geometry.dispose();
     this.waterMat.dispose();
-    this.grassMesh?.geometry.dispose();
-    (this.grassMesh?.material as THREE.Material | undefined)?.dispose();
     this.treeTrunks.geometry.dispose();
     (this.treeTrunks.material as THREE.Material).dispose();
-    this.treeCrowns.geometry.dispose();
-    (this.treeCrowns.material as THREE.Material).dispose();
-    this.hillMeshes.geometry.dispose();
-    (this.hillMeshes.material as THREE.Material).dispose();
+    this.treeCrownLow.geometry.dispose();
+    (this.treeCrownLow.material as THREE.Material).dispose();
+    this.treeCrownHigh.geometry.dispose();
+    this.rockMeshes.geometry.dispose();
+    (this.rockMeshes.material as THREE.Material).dispose();
     this.lightPoles.geometry.dispose();
     (this.lightPoles.material as THREE.Material).dispose();
     this.lightBulbs.geometry.dispose();
