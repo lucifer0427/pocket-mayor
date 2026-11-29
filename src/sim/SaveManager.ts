@@ -1,26 +1,26 @@
 import { Simulation } from './Simulation';
-import type { CityStats, ZoneType } from './types';
+import type { CityStats, TerrainType, ZoneType } from './types';
 
-const STORAGE_KEY = 'pocket-mayor-save-v1';
+const STORAGE_KEY = 'pocket-mayor-save-v2';
 
 export interface SavePayload {
-  version: 1;
+  version: 2;
   size: number;
   stats: CityStats;
-  tiles: Array<[ZoneType, number, number]>; // [zone, level, variant]
+  tiles: Array<[TerrainType, ZoneType, number, number]>; // [terrain, zone, level, variant]
 }
 
 export function serializeSimulation(sim: Simulation): SavePayload {
   return {
-    version: 1,
+    version: 2,
     size: sim.grid.size,
     stats: { ...sim.stats },
-    tiles: sim.grid.tiles.map((t) => [t.zone, t.level, t.variant]),
+    tiles: sim.grid.tiles.map((t) => [t.terrain, t.zone, t.level, t.variant]),
   };
 }
 
 export function deserializeSimulation(sim: Simulation, payload: SavePayload): boolean {
-  if (!payload || payload.version !== 1 || payload.size !== sim.grid.size) {
+  if (!payload || payload.version !== 2 || payload.size !== sim.grid.size) {
     return false;
   }
   if (!Array.isArray(payload.tiles) || payload.tiles.length !== sim.grid.tiles.length) {
@@ -28,12 +28,14 @@ export function deserializeSimulation(sim: Simulation, payload: SavePayload): bo
   }
 
   for (let i = 0; i < payload.tiles.length; i++) {
-    const [zone, level, variant] = payload.tiles[i];
+    const [terrain, zone, level, variant] = payload.tiles[i];
     const tile = sim.grid.tiles[i];
+    tile.terrain = terrain;
     tile.zone = zone;
     tile.level = level;
     tile.variant = variant;
   }
+  sim.grid.recomputeWaterfront();
   sim.stats = { ...Simulation.createInitialStats(), ...payload.stats };
   sim.recalculate();
   sim.onChange?.();
@@ -45,7 +47,7 @@ export function saveToLocalStorage(sim: Simulation): void {
     const data = JSON.stringify(serializeSimulation(sim));
     localStorage.setItem(STORAGE_KEY, data);
   } catch {
-    // Ignore storage quota errors in restricted environments
+    // Ignore storage quota errors
   }
 }
 

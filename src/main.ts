@@ -42,8 +42,32 @@ function bootstrap(): void {
     onSelectSpeed: (speed) => {
       sim.speed = speed;
     },
+    onSelectTimeMode: (mode) => {
+      renderer.setTimeMode(mode);
+    },
     onSelectOverlay: (mode) => {
       renderer.setOverlay(mode);
+    },
+    onTaxChange: (rate) => {
+      sim.setTaxRate(rate);
+    },
+    onTakeLoan: () => {
+      if (sim.takeLoan()) {
+        sound.playLevelUp();
+        hud.showToast('已申請 $1,000 市政貸款');
+      } else {
+        sound.playError();
+        hud.showToast('已達最高貸款額度上限');
+      }
+    },
+    onRepayLoan: () => {
+      if (sim.repayLoan()) {
+        sound.playPlace(false);
+        hud.showToast('已償還 $500 債務');
+      } else {
+        sound.playError();
+        hud.showToast('目前無債務或資金不足');
+      }
     },
     onToggleMute: () => {
       sound.muted = !sound.muted;
@@ -82,7 +106,7 @@ function bootstrap(): void {
       clearLocalStorageSave();
       sim.reset(Date.now() & 0xffff);
       hud.showInspector(null);
-      hud.showToast('已重置為全新城市');
+      hud.showToast('已重置為全新地形城市');
     },
   });
 
@@ -91,12 +115,23 @@ function bootstrap(): void {
   }
 
   sim.onChange = () => {
-    hud.updateStats(sim.stats);
+    hud.updateStats(sim.stats, sim.getAdvisorTip());
     renderer.syncGrid();
   };
 
   sim.onLevelUp = () => {
     sound.playLevelUp();
+  };
+
+  sim.onMilestone = (tier, bonus) => {
+    sound.playLevelUp();
+    hud.showToast(`🎉 城市晉升為「${tier}」，獲得補助 $${bonus}！`);
+  };
+
+  sim.onCrisis = () => {
+    sound.playError();
+    hud.setActiveSpeed(0);
+    hud.showCrisisModal();
   };
 
   renderer.onTileAction = (x, z, tool) => {
@@ -111,6 +146,9 @@ function bootstrap(): void {
     } else if (res.reason === 'insufficient_funds') {
       sound.playError();
       hud.showToast('城市資金不足！');
+    } else if (res.reason === 'terrain_blocked') {
+      sound.playError();
+      hud.showToast('此地形無法建造該設施（水域僅可架橋）');
     }
   };
 
@@ -118,7 +156,6 @@ function bootstrap(): void {
     hud.showInspector(tile);
   };
 
-  // Hotkeys
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     renderer.cameraRig.onKeyDown(e.code);
@@ -151,10 +188,9 @@ function bootstrap(): void {
     renderer.cameraRig.onKeyUp(e.code);
   });
 
-  // Periodic auto-save every 10 seconds
   window.setInterval(() => saveToLocalStorage(sim), 10000);
 
-  hud.updateStats(sim.stats);
+  hud.updateStats(sim.stats, sim.getAdvisorTip());
 
   let lastTime = performance.now();
   let elapsed = 0;

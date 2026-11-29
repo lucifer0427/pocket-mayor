@@ -31,6 +31,10 @@ export class CameraRig {
     this.desiredDistance = 36;
   }
 
+  getTarget(): THREE.Vector3 {
+    return this.target;
+  }
+
   panByScreenDelta(dx: number, dy: number): void {
     const panSpeed = this.distance * 0.0018;
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));

@@ -1,10 +1,27 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { CityGrid } from '../sim/CityGrid';
 import { Simulation } from '../sim/Simulation';
-import { GRID_SIZE, type OverlayMode, TILE_SIZE, type TileData, type ToolType } from '../sim/types';
+import {
+  GRID_SIZE,
+  type OverlayMode,
+  TILE_SIZE,
+  TOOL_MAP,
+  type TileData,
+  type TimeOfDayMode,
+  type ToolType,
+} from '../sim/types';
 import { AssetFactory } from './AssetFactory';
 import { CameraRig } from './CameraRig';
+import { EnvironmentRenderer } from './EnvironmentRenderer';
 import { VehicleRenderer } from './VehicleRenderer';
+
+const SKY_DAY = new THREE.Color(0xcce7f8);
+const SKY_SUNSET = new THREE.Color(0xfdba74);
+const SKY_NIGHT = new THREE.Color(0x0f172a);
 
 export class CityRenderer {
   private readonly container: HTMLElement;
@@ -12,20 +29,31 @@ export class CityRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly cameraRig: CameraRig;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
+
   private readonly assetFactory = new AssetFactory();
+  private readonly env = new EnvironmentRenderer(GRID_SIZE);
   private readonly vehicles = new VehicleRenderer();
   private readonly tileRoot = new THREE.Group();
   private readonly overlayRoot = new THREE.Group();
   private readonly tileMeshes = new Map<number, THREE.Group>();
+  private readonly tileSignature = new Map<number, string>();
+  private readonly popAnimations = new Map<THREE.Group, number>();
   private readonly overlayMeshes: THREE.Mesh[] = [];
+
+  private sunLight!: THREE.DirectionalLight;
+  private hemiLight!: THREE.HemisphereLight;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly ghostMesh: THREE.Mesh;
+  private readonly radiusRing: THREE.Mesh;
 
   private activeTool: ToolType = 'road';
   private overlayMode: OverlayMode = 'normal';
+  private timeMode: TimeOfDayMode = 'auto';
   private hoveredTile: { x: number; z: number } | null = null;
   private isPainting = false;
   private isPanning = false;
@@ -52,19 +80,26 @@ export class CityRenderer {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xcce7f8);
-    this.scene.fog = new THREE.Fog(0xcce7f8, 55, 135);
+    this.scene.background = SKY_DAY.clone();
+    this.scene.fog = new THREE.Fog(SKY_DAY.getHex(), 58, 145);
 
     this.cameraRig = new CameraRig(width / height);
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.cameraRig.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.32, 0.45, 0.85);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     this.setupLights();
     this.setupGround();
 
+    this.scene.add(this.env.group);
     this.scene.add(this.tileRoot);
     this.scene.add(this.overlayRoot);
     this.scene.add(this.vehicles.mesh);
 
-    const ghostGeom = new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.2, TILE_SIZE * 0.96);
+    const ghostGeom = new THREE.BoxGeometry(TILE_SIZE * 0.96, 0.22, TILE_SIZE * 0.96);
     const ghostMat = new THREE.MeshBasicMaterial({
       color: 0x22c55e,
       transparent: true,
@@ -72,9 +107,23 @@ export class CityRenderer {
       depthWrite: false,
     });
     this.ghostMesh = new THREE.Mesh(ghostGeom, ghostMat);
-    this.ghostMesh.position.y = 0.12;
+    this.ghostMesh.position.y = 0.14;
     this.ghostMesh.visible = false;
     this.scene.add(this.ghostMesh);
+
+    const ringGeom = new THREE.RingGeometry(0.92, 1.0, 48);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.radiusRing = new THREE.Mesh(ringGeom, ringMat);
+    this.radiusRing.rotation.x = -Math.PI / 2;
+    this.radiusRing.position.y = 0.08;
+    this.radiusRing.visible = false;
+    this.scene.add(this.radiusRing);
 
     this.setupOverlayGrid();
     this.bindEvents();
@@ -82,46 +131,38 @@ export class CityRenderer {
   }
 
   private setupLights(): void {
-    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x65a30d, 0.85);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x4d7c0f, 0.85);
+    this.scene.add(this.hemiLight);
 
-    const sun = new THREE.DirectionalLight(0xfffbeb, 1.85);
-    sun.position.set(28, 42, 22);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 5;
-    sun.shadow.camera.far = 110;
-    const d = 38;
-    sun.shadow.camera.left = -d;
-    sun.shadow.camera.right = d;
-    sun.shadow.camera.top = d;
-    sun.shadow.camera.bottom = -d;
-    sun.shadow.bias = -0.0005;
-    this.scene.add(sun);
+    this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.85);
+    this.sunLight.position.set(28, 42, 22);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 5;
+    this.sunLight.shadow.camera.far = 115;
+    const d = 32;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
   }
 
   private setupGround(): void {
     const mapSpan = GRID_SIZE * TILE_SIZE;
-    // Outer island apron
-    const apronGeom = new THREE.BoxGeometry(mapSpan + 16, 1.5, mapSpan + 16);
-    const apronMat = new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.95 });
+    const apronGeom = new THREE.BoxGeometry(mapSpan + 16, 1.6, mapSpan + 16);
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.95 });
     const apron = new THREE.Mesh(apronGeom, apronMat);
-    apron.position.y = -0.82;
+    apron.position.y = -1.04;
     apron.receiveShadow = true;
     this.scene.add(apron);
 
-    // Playable grass board
-    const boardGeom = new THREE.PlaneGeometry(mapSpan, mapSpan);
-    const boardMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.95 });
-    const board = new THREE.Mesh(boardGeom, boardMat);
-    board.rotation.x = -Math.PI / 2;
-    board.receiveShadow = true;
-    this.scene.add(board);
-
-    const gridHelper = new THREE.GridHelper(mapSpan, GRID_SIZE, 0x4d7c0f, 0x4d7c0f);
-    gridHelper.position.y = 0.01;
+    const gridHelper = new THREE.GridHelper(mapSpan, GRID_SIZE, 0x3f6212, 0x3f6212);
+    gridHelper.position.y = 0.012;
     (gridHelper.material as THREE.Material).transparent = true;
-    (gridHelper.material as THREE.Material).opacity = 0.25;
+    (gridHelper.material as THREE.Material).opacity = 0.2;
     this.scene.add(gridHelper);
   }
 
@@ -154,23 +195,42 @@ export class CityRenderer {
     this.updateOverlays();
   }
 
+  setTimeMode(mode: TimeOfDayMode): void {
+    this.timeMode = mode;
+  }
+
   syncGrid(): void {
     for (const tile of this.sim.grid.tiles) {
       const idx = this.sim.grid.index(tile.x, tile.z);
+      const mask = tile.zone === 'road' ? this.sim.grid.getRoadMask(tile.x, tile.z) : 0;
+      const warn = !tile.powered || !tile.watered || !tile.roadAccess;
+      const sig = `${tile.terrain}:${tile.zone}:${tile.level}:${mask}:${warn}`;
+
+      if (this.tileSignature.get(idx) === sig) {
+        continue;
+      }
+      this.tileSignature.set(idx, sig);
+
       const prev = this.tileMeshes.get(idx);
       if (prev) {
         this.tileRoot.remove(prev);
         this.tileMeshes.delete(idx);
       }
+
       if (tile.zone !== 'none') {
-        const mask = tile.zone === 'road' ? this.sim.grid.getRoadMask(tile.x, tile.z) : 0;
         const group = this.assetFactory.createTileMesh(tile, mask);
         const { wx, wz } = CityGrid.gridToWorld(tile.x, tile.z, this.sim.grid.size);
         group.position.set(wx, 0, wz);
+        if (tile.zone !== 'road') {
+          group.scale.set(0.25, 0.25, 0.25);
+          this.popAnimations.set(group, 0);
+        }
         this.tileRoot.add(group);
         this.tileMeshes.set(idx, group);
       }
     }
+
+    this.env.syncTerrainAndProps(this.sim.grid);
     this.vehicles.syncRoads(this.sim.grid);
     this.updateOverlays();
     this.updateGhost();
@@ -198,6 +258,14 @@ export class CityRenderer {
         const ratio = tile.desirability / 100;
         mat.color.setRGB(1 - ratio, ratio, 0.2);
         mat.opacity = 0.45;
+      } else if (this.overlayMode === 'services') {
+        const ratio = tile.serviceScore / 100;
+        mat.color.setRGB(0.2, 0.35 + ratio * 0.65, 0.95);
+        mat.opacity = tile.serviceScore > 0 ? 0.55 : 0.16;
+      } else if (this.overlayMode === 'pollution') {
+        const ratio = tile.pollution / 100;
+        mat.color.setRGB(0.3 + ratio * 0.7, 0.25 * (1 - ratio), 0.1);
+        mat.opacity = tile.pollution > 0 ? 0.55 : 0.12;
       }
     }
   }
@@ -205,12 +273,24 @@ export class CityRenderer {
   private updateGhost(): void {
     if (!this.hoveredTile) {
       this.ghostMesh.visible = false;
+      this.radiusRing.visible = false;
       return;
     }
     const { x, z } = this.hoveredTile;
     const { wx, wz } = CityGrid.gridToWorld(x, z, this.sim.grid.size);
-    this.ghostMesh.position.set(wx, 0.12, wz);
+    this.ghostMesh.position.set(wx, 0.14, wz);
     this.ghostMesh.visible = true;
+
+    const meta = TOOL_MAP[this.activeTool];
+    if (meta.radius) {
+      const worldRadius = meta.radius * TILE_SIZE;
+      this.radiusRing.scale.set(worldRadius, worldRadius, 1);
+      this.radiusRing.position.set(wx, 0.08, wz);
+      (this.radiusRing.material as THREE.MeshBasicMaterial).color.set(meta.accent);
+      this.radiusRing.visible = true;
+    } else {
+      this.radiusRing.visible = false;
+    }
 
     const mat = this.ghostMesh.material as THREE.MeshBasicMaterial;
     if (this.activeTool === 'inspect') {
@@ -320,29 +400,95 @@ export class CityRenderer {
     const height = this.container.clientHeight || window.innerHeight;
     this.cameraRig.setAspect(width / height);
     this.renderer.setSize(width, height);
+    this.composer.setSize(width, height);
+    this.bloomPass.resolution.set(width, height);
   };
+
+  private updateDayNight(elapsedTime: number): void {
+    // cycle: 0 = noon, 0.5 = sunset, 1 = night
+    let phase = 0;
+    if (this.timeMode === 'day') {
+      phase = 0;
+    } else if (this.timeMode === 'sunset') {
+      phase = 0.5;
+    } else if (this.timeMode === 'night') {
+      phase = 1;
+    } else {
+      // Smooth 90-second full day-night cycle
+      phase = (Math.sin(elapsedTime * ((Math.PI * 2) / 90) - Math.PI / 2) + 1) * 0.5;
+    }
+
+    const sky = this.scene.background as THREE.Color;
+    if (phase < 0.5) {
+      sky.lerpColors(SKY_DAY, SKY_SUNSET, phase * 2);
+    } else {
+      sky.lerpColors(SKY_SUNSET, SKY_NIGHT, (phase - 0.5) * 2);
+    }
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.color.copy(sky);
+    }
+
+    const nightFactor = Math.max(0, (phase - 0.35) / 0.65);
+    this.assetFactory.setNightIntensity(nightFactor);
+    this.env.setNightIntensity(nightFactor);
+    this.bloomPass.strength = 0.15 + nightFactor * 0.35;
+
+    // Sun intensity & color
+    this.sunLight.intensity = 1.85 - nightFactor * 1.45;
+    this.sunLight.color.lerpColors(
+      new THREE.Color(0xfffbeb),
+      phase < 0.6 ? new THREE.Color(0xfb923c) : new THREE.Color(0x60a5fa),
+      phase,
+    );
+    this.hemiLight.intensity = 0.85 - nightFactor * 0.52;
+
+    // Follow camera target for crisp shadows
+    const target = this.cameraRig.getTarget();
+    const angle = 0.6 + phase * 1.1;
+    this.sunLight.position.set(
+      target.x + Math.cos(angle) * 34,
+      44 - phase * 18,
+      target.z + Math.sin(angle) * 28,
+    );
+    this.sunLight.target.position.copy(target);
+  }
 
   render(dt: number, elapsedTime: number): void {
     this.cameraRig.update(dt);
+    this.updateDayNight(elapsedTime);
+    this.env.update(dt, elapsedTime, GRID_SIZE * TILE_SIZE);
     this.vehicles.update(dt, this.sim.grid);
 
-    // Gentle bob animation for utility warning badges
-    const bob = Math.sin(elapsedTime * 4) * 0.08;
-    for (const group of this.tileMeshes.values()) {
-      const badge = group.getObjectByName('warning-badge');
-      if (badge) {
-        badge.rotation.y = elapsedTime * 2;
-        badge.position.y += bob * dt * 2;
+    // Pop-in bounce animations
+    for (const [group, progress] of this.popAnimations.entries()) {
+      const next = Math.min(1, progress + dt * 4.5);
+      const s = next < 0.7 ? 0.25 + (next / 0.7) * 0.85 : 1.1 - ((next - 0.7) / 0.3) * 0.1;
+      group.scale.set(s, s, s);
+      if (next >= 1) {
+        group.scale.set(1, 1, 1);
+        this.popAnimations.delete(group);
+      } else {
+        this.popAnimations.set(group, next);
       }
     }
 
-    this.renderer.render(this.scene, this.cameraRig.camera);
+    // Gentle bob animation for utility warning badges
+    for (const group of this.tileMeshes.values()) {
+      const badge = group.getObjectByName('warning-badge');
+      if (badge) {
+        badge.rotation.y = elapsedTime * 2.2;
+      }
+    }
+
+    this.composer.render();
   }
 
   dispose(): void {
     window.removeEventListener('resize', this.handleResize);
     this.assetFactory.dispose();
+    this.env.dispose();
     this.vehicles.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
   }
 }
