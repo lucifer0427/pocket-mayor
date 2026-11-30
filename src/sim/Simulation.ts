@@ -324,12 +324,13 @@ export class Simulation {
   seedStarterTown(): void {
     const cx = Math.floor(this.grid.size / 2) - 4;
     const cz = Math.floor(this.grid.size / 2);
-    for (let dz = -3; dz <= 3; dz++) {
-      for (let dx = -3; dx <= 3; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
         const t = this.grid.getTile(cx + dx, cz + dz);
-        if (t && t.terrain !== 'water') t.terrain = 'grass';
+        if (t) t.terrain = 'grass';
       }
     }
+    this.grid.recomputeWaterfront();
     for (let dx = -2; dx <= 2; dx++) {
       this.grid.setZone(cx + dx, cz, 'road');
     }

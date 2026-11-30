@@ -64,6 +64,8 @@ export class CityRenderer {
   private isOrbiting = false;
   private lastPointer = { x: 0, y: 0 };
   private lastPaintedKey = '';
+  private readonly disposables: Array<{ dispose(): void }> = [];
+  private readonly cleanupListeners: Array<() => void> = [];
 
   onTileAction?: (x: number, z: number, tool: ToolType) => void;
   onInspectTile?: (tile: TileData | null) => void;
@@ -123,6 +125,7 @@ export class CityRenderer {
     this.ghostMesh.position.y = 0.14;
     this.ghostMesh.visible = false;
     this.scene.add(this.ghostMesh);
+    this.disposables.push(ghostGeom, ghostMat);
 
     const ringGeom = new THREE.RingGeometry(0.92, 1.0, 48);
     const ringMat = new THREE.MeshBasicMaterial({
@@ -137,6 +140,7 @@ export class CityRenderer {
     this.radiusRing.position.y = 0.08;
     this.radiusRing.visible = false;
     this.scene.add(this.radiusRing);
+    this.disposables.push(ringGeom, ringMat);
 
     this.setupOverlayGrid();
     this.bindEvents();
@@ -185,10 +189,12 @@ export class CityRenderer {
     (gridHelper.material as THREE.Material).transparent = true;
     (gridHelper.material as THREE.Material).opacity = 0.06;
     this.scene.add(gridHelper);
+    this.disposables.push(rimGeom, rimMat, earthGeom, earthMat, gridHelper);
   }
 
   private setupOverlayGrid(): void {
     const geom = new THREE.PlaneGeometry(TILE_SIZE * 0.94, TILE_SIZE * 0.94);
+    this.disposables.push(geom);
     for (const tile of this.sim.grid.tiles) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
@@ -196,6 +202,7 @@ export class CityRenderer {
         opacity: 0.45,
         depthWrite: false,
       });
+      this.disposables.push(mat);
       const mesh = new THREE.Mesh(geom, mat);
       const { wx, wz } = CityGrid.gridToWorld(tile.x, tile.z, this.sim.grid.size);
       mesh.rotation.x = -Math.PI / 2;
@@ -409,7 +416,7 @@ export class CityRenderer {
       }
     });
 
-    window.addEventListener('pointermove', (e) => {
+    const onPointerMove = (e: PointerEvent) => {
       const dx = e.clientX - this.lastPointer.x;
       const dy = e.clientY - this.lastPointer.y;
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -433,9 +440,9 @@ export class CityRenderer {
           this.tryPaintAt(e.clientX, e.clientY);
         }
       }
-    });
+    };
 
-    window.addEventListener('pointerup', (e) => {
+    const onPointerUp = (e: PointerEvent) => {
       // If user tapped quickly on touch before 60ms timer fired, place once!
       if (pendingTouchPaintTimer !== undefined && !multiTouchActive && movedDistance < 14) {
         clearPendingTouch();
@@ -455,7 +462,25 @@ export class CityRenderer {
       this.isPanning = false;
       this.isOrbiting = false;
       this.lastPaintedKey = '';
-    });
+    };
+
+    const onPointerCancel = () => {
+      clearPendingTouch();
+      this.isPainting = false;
+      this.isPanning = false;
+      this.isOrbiting = false;
+      multiTouchActive = false;
+      this.lastPaintedKey = '';
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    this.cleanupListeners.push(
+      () => window.removeEventListener('pointermove', onPointerMove),
+      () => window.removeEventListener('pointerup', onPointerUp),
+      () => window.removeEventListener('pointercancel', onPointerCancel),
+    );
 
     dom.addEventListener(
       'wheel',
@@ -642,6 +667,8 @@ export class CityRenderer {
 
   dispose(): void {
     window.removeEventListener('resize', this.handleResize);
+    for (const off of this.cleanupListeners) off();
+    for (const d of this.disposables) d.dispose();
     this.assetFactory.dispose();
     this.env.dispose();
     this.vehicles.dispose();

@@ -84,6 +84,7 @@ export class HudController {
   private muteBtn = document.getElementById('btn-mute')!;
 
   private toastTimer: number | undefined;
+  private lastStickerKey = '';
 
   constructor(callbacks: {
     onSelectTool: (tool: ToolType) => void;
@@ -284,20 +285,24 @@ export class HudController {
       this.questNumEl.textContent = '完成';
     }
 
-    // Sticker Album
-    this.stickerCountEl.textContent = `${unlockedStickers.size}/${STICKER_LIST.length}`;
-    this.stickerGridEl.innerHTML = STICKER_LIST.map((s) => {
-      const unlocked = unlockedStickers.has(s.id);
-      return `
-        <div class="sticker-card ${unlocked ? '' : 'locked'}">
-          <span class="sticker-icon">${s.emoji}</span>
-          <div class="sticker-info">
-            <strong>${s.title} ${unlocked ? '✅' : '🔒'}</strong>
-            <span>${s.description}</span>
+    // Sticker Album (only rebuild DOM when sticker set changes)
+    const stickerKey = Array.from(unlockedStickers).sort().join(',');
+    if (stickerKey !== this.lastStickerKey) {
+      this.lastStickerKey = stickerKey;
+      this.stickerCountEl.textContent = `${unlockedStickers.size}/${STICKER_LIST.length}`;
+      this.stickerGridEl.innerHTML = STICKER_LIST.map((s) => {
+        const unlocked = unlockedStickers.has(s.id);
+        return `
+          <div class="sticker-card ${unlocked ? '' : 'locked'}">
+            <span class="sticker-icon">${s.emoji}</span>
+            <div class="sticker-info">
+              <strong>${s.title} ${unlocked ? '✅' : '🔒'}</strong>
+              <span>${s.description}</span>
+            </div>
           </div>
-        </div>
-      `;
-    }).join('');
+        `;
+      }).join('');
+    }
   }
 
   showEventModal(event: CityEvent, currentFunds: number): void {

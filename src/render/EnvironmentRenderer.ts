@@ -48,6 +48,8 @@ export class EnvironmentRenderer {
   private readonly clayBump: THREE.CanvasTexture;
 
   private terrainMesh: THREE.Mesh | null = null;
+  private readonly grassTex: THREE.CanvasTexture;
+  private lastTerrainSig = '';
   private readonly waterMesh: THREE.Mesh;
   private readonly waterMat: THREE.MeshStandardMaterial;
   private readonly waterTex: THREE.CanvasTexture;
@@ -74,6 +76,7 @@ export class EnvironmentRenderer {
   constructor(size = GRID_SIZE) {
     const mapSpan = size * TILE_SIZE;
     this.clayBump = this.texFactory.createClayBumpTexture();
+    this.grassTex = this.texFactory.createGrassTexture();
 
     // Pastel flowing water plane
     this.waterTex = this.texFactory.createWaterTexture();
@@ -289,9 +292,8 @@ export class EnvironmentRenderer {
     geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geom.computeVertexNormals();
 
-    const grassTex = this.texFactory.createGrassTexture();
     const mat = new THREE.MeshStandardMaterial({
-      map: grassTex,
+      map: this.grassTex,
       bumpMap: this.clayBump,
       bumpScale: 0.012,
       vertexColors: true,
@@ -305,7 +307,15 @@ export class EnvironmentRenderer {
   }
 
   syncTerrainAndProps(grid: CityGrid): void {
-    this.buildSculptedTerrain(grid);
+    let sig = '';
+    for (let i = 0; i < grid.tiles.length; i++) {
+      const t = grid.tiles[i];
+      sig += t.terrain[0] + (t.zone === 'none' ? '0' : '1');
+    }
+    if (sig !== this.lastTerrainSig) {
+      this.lastTerrainSig = sig;
+      this.buildSculptedTerrain(grid);
+    }
 
     let treeCount = 0;
     let rockCount = 0;
@@ -514,6 +524,8 @@ export class EnvironmentRenderer {
     this.treeTrunks.geometry.dispose();
     (this.treeTrunks.material as THREE.Material).dispose();
     this.treePuffA.geometry.dispose();
+    this.treePuffB.geometry.dispose();
+    this.treePuffC.geometry.dispose();
     (this.treePuffA.material as THREE.Material).dispose();
     this.rockMeshes.geometry.dispose();
     (this.rockMeshes.material as THREE.Material).dispose();
